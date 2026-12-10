@@ -46,13 +46,13 @@ examples = [
   "pymilvus>=2.5,<4.0",
   "langchain-text-splitters~=1.1",
   "langchain-community~=0.4",
-  "pypdf~=6.0",
+  "pypdf>=6,<8",
   "wikipedia~=1.0",
   "textdistance~=4.0",
   "datasets>3,<6",
   "sympy~=1.0",
   "scikit-learn>=1.6.1,<1.10.0",
-  "faiss-cpu>=1.14,<1.15",
+  "faiss-cpu>=1.14,<1.16",
   "funcy>=2",
   "evalplus>=0.3.1",
 ]
@@ -60,7 +60,7 @@ docs = [
   "mkdocs~=1.0",
   "mkdocstrings[python]~=1.0",
   "mkdocs-material~=9.0",
-  "pymdown-extensions>=10,<12"
+  "pymdown-extensions>=10,<13"
 ]
 optimizer = [
   "rich>=14.0.0",

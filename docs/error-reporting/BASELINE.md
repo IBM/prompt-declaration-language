@@ -6,8 +6,8 @@ Scale and conventions are in [`RUBRIC.md`](RUBRIC.md). `N/S` marks an entry that
 
 ## Summary
 
-- **87 corpus entries**, covering 60 of the **72** error IDs in the taxonomy.
-- **989 / 1275** rubric points (**78%**), over the **85** scored entries.
+- **86 corpus entries**, covering 60 of the **72** error IDs in the taxonomy.
+- **975 / 1260** rubric points (**77%**), over the **84** scored entries.
 - **0 entries leak a Python traceback** to the user.
 - **1 entry fails silently** — a broken program that exits 0 and reports nothing at all.
 
@@ -23,11 +23,11 @@ Scale and conventions are in [`RUBRIC.md`](RUBRIC.md). `N/S` marks an entry that
 
 | Dimension | Score | of | Mean |
 | --- | ---: | ---: | ---: |
-| Location | 172 | 255 | 2.02 |
-| What | 219 | 255 | 2.58 |
-| Why | 205 | 255 | 2.41 |
-| Fix | 142 | 255 | 1.67 |
-| Hygiene | 251 | 255 | 2.95 |
+| Location | 170 | 252 | 2.02 |
+| What | 216 | 252 | 2.57 |
+| Why | 202 | 252 | 2.40 |
+| Fix | 139 | 252 | 1.65 |
+| Hygiene | 248 | 252 | 2.95 |
 
 ## By error class
 
@@ -40,7 +40,7 @@ Scale and conventions are in [`RUBRIC.md`](RUBRIC.md). `N/S` marks an entry that
 | E-MODEL | 5 | 47 | 75 | 9.4 |
 | E-PARSE | 8 | 106 | 120 | 13.2 |
 | E-PARSER | 9 | 107 | 135 | 11.9 |
-| E-RUNTIME | 15 | 197 | 225 | 13.1 |
+| E-RUNTIME | 14 | 183 | 210 | 13.1 |
 | E-SCHEMA | 18 | 218 | 270 | 12.1 |
 | E-TYPE | 4 | 44 | 60 | 11.0 |
 
@@ -115,7 +115,6 @@ Scale and conventions are in [`RUBRIC.md`](RUBRIC.md). `N/S` marks an entry that
 | `E-PARSER-005` | S1 | 2 | 3 | 3 | 3 | 3 | **14** | `█████████░` |  | invalid regex in a parser |
 | `E-RUNTIME-001-nested` | S3 | 3 | 3 | 3 | 2 | 3 | **14** | `█████████░` |  | include inside an included file names a missing file |
 | `E-RUNTIME-007` | S1 | 2 | 3 | 3 | 3 | 3 | **14** | `█████████░` |  | contribute entry is a dict of the wrong size |
-| `E-RUNTIME-007-bare-value` | S3 | 2 | 3 | 3 | 3 | 3 | **14** | `█████████░` |  | result written as a contribute mapping key |
 | `E-RUNTIME-007-unknown-target` | S3 | 2 | 3 | 3 | 3 | 3 | **14** | `█████████░` |  | contribute names a target that does not exist |
 | `E-SCHEMA-007` | S1 | 3 | 3 | 3 | 2 | 3 | **14** | `█████████░` |  | dict fails every block union branch |
 | `E-SCHEMA-008` | S3 | 2 | 3 | 3 | 3 | 3 | **14** | `█████████░` |  | contribute value fails its union |
@@ -310,9 +309,6 @@ Names every binding with its length (`i` has 3 items, `j` has 2 items) and says 
 
 **`E-RUNTIME-007`** — contribute entry is a dict of the wrong size  
 Was: '...but got {elem}' -- the literal six characters, because `process_contribution` (pdl_interpreter.py) built the string without an f-prefix at two sites, so the one piece of evidence the message promised was never substituted. Adding the prefix alone was not enough: by that point the mapping's values are ContributeValue models, so the substitution produced a pydantic repr. The message now reports the keys the user actually wrote. Reproducer is the realistic mistake -- two list items written at one indent level collapse into a single mapping. Location 1 -> 2 with phase-3 item 7: the previous note recorded that the line was right and only the column and the block path were missing, and `  in contribute[0]` supplies the second -- it also disambiguates the reproducer's whole point, that what looks like two entries is one.
-
-**`E-RUNTIME-007-bare-value`** — result written as a contribute mapping key  
-The other half of E-RUNTIME-007's own `help:`, which used to suggest `- result:` then `- context:` -- mapping entries that, followed, produced `'result' is undefined`. `result` and `context` are bare list items; the help now says `- result` and this entry pins what a user who still writes the mapping is told.
 
 **`E-RUNTIME-007-unknown-target`** — contribute names a target that does not exist  
 Was `Error during the evaluation of ${ stdoutt }: 'stdoutt' is undefined` -- an expression the user never wrote, because `get_contribute_aggregator` evaluated the bare name as `${ name }`. The name is now reported as written, the accepted targets are listed, and the near miss is offered.

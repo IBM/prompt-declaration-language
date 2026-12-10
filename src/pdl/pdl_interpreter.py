@@ -179,9 +179,9 @@ from .pdl_utils import (
     Resample,
     apply_defaults,
     exception_text,
-    get_contribute_context_value,
+    get_contribute_value,
+    has_contribute_target,
     model_call_message,
-    replace_contribute_value,
     stringify,
     value_of_expr,
     write_trace,
@@ -570,14 +570,28 @@ def process_advanced_block(  # noqa: C901
         var = block.def_
         new_scope = new_scope | PdlDict({var: result})
     new_scope, trace = process_contribute(trace, result, new_scope, loc)
-    if ContributeTarget.CONTEXT.value not in block.contribute:
+    context_value = get_contribute_value(trace.contribute, ContributeTarget.CONTEXT)
+    if not has_contribute_target(block.contribute, ContributeTarget.CONTEXT):
         background = DependentContext([])
-    else:
-        contribute_value, trace = process_contribute_context(trace, new_scope, loc)
-        if contribute_value is not None:
-            background = DependentContext([contribute_value])
-    if ContributeTarget.RESULT.value not in block.contribute:
+    elif context_value is not None:
+        background = SingletonContext(
+            PdlDict(
+                {
+                    "role": state.role,
+                    "content": PdlConst(value_of_expr(context_value.value)),
+                    "pdl__defsite": block.pdl__id,
+                }
+            )
+        )
+        if state.yield_background:
+            yield_background(background)
+    result_value = get_contribute_value(trace.contribute, ContributeTarget.RESULT)
+    if not has_contribute_target(block.contribute, ContributeTarget.RESULT):
         result = PdlConst("")
+    elif result_value is not None:
+        result = PdlConst(value_of_expr(result_value.value))
+        if state.yield_result:
+            yield_result(result.result(), block.kind)
     return result, background, new_scope, trace
 
 
@@ -708,7 +722,7 @@ def process_advance_block_retry(  # noqa: C901
     init_state = state
     state = state.with_yield_result(
         state.yield_result
-        and ContributeTarget.RESULT.value in block.contribute
+        and ContributeTarget.RESULT in block.contribute
         and block.parser is None
     )
     state = state.with_yield_background(
@@ -973,11 +987,7 @@ def process_advance_block_retry(  # noqa: C901
 
 
 def context_in_contribute(block: AdvancedBlockType) -> bool:
-    if ContributeTarget.CONTEXT.value in block.contribute:
-        return True
-    if get_contribute_context_value(block.contribute) is not None:
-        return True
-    return False
+    return ContributeTarget.CONTEXT in block.contribute
 
 
 ResultWithTypeCheckingT = TypeVar("ResultWithTypeCheckingT")
@@ -2054,36 +2064,6 @@ def combine_results(
     return result
 
 
-BlockTypeTVarProcessContributeOld = TypeVar(
-    "BlockTypeTVarProcessContributeOld", bound=AdvancedBlockType
-)
-
-
-def process_contribute_context(
-    block: BlockTypeTVarProcessContributeOld, scope: ScopeType, loc: PdlLocationType
-) -> tuple[Any, BlockTypeTVarProcessContributeOld]:
-    result: list[ContributeElement]
-    value_trace: LocalizedExpression[list[ContributeElement]]
-    value = get_contribute_context_value(block.contribute)
-    if value is None:
-        return None, block
-    loc = append(loc, "contribute")
-    try:
-        result, value_trace = process_expr(scope, value, loc)
-    except PDLRuntimeExpressionError as exc:
-        raise PDLRuntimeError(
-            exc.message,
-            loc=exc.loc or loc,
-            trace=ErrorBlock(msg=exc.message, pdl__location=loc, program=block),
-            source_exception=exc,
-        ) from exc
-    replace = replace_contribute_value(
-        block.contribute, ContributeValue(value=value_trace)
-    )
-    trace = block.model_copy(update={"contribute": replace})
-    return result, trace
-
-
 BlockTypeTVarProcessContribute = TypeVar(
     "BlockTypeTVarProcessContribute", bound=AdvancedBlockType
 )
@@ -2107,8 +2087,9 @@ def process_contribute(
 
 
 _CONTRIBUTE_RULE = (
-    "A `contribute` entry is either `result` or `context`, or a mapping with a "
-    "single key naming where to contribute."
+    "A `contribute` entry is a single name — `result`, `context`, or an "
+    "aggregator — or a mapping with one such key, giving the value to "
+    "contribute in place of the block's own."
 )
 
 
@@ -2155,14 +2136,14 @@ def _bad_contribution_message(elem: Any) -> str:
         evidence = f"This one maps {named}."
         # Two list items written at one indent level collapse into a single
         # mapping, which is the usual way to arrive here. Name the user's own
-        # keys: a generic example would point at the wrong shape, since
-        # `result` and `context` are spelled as bare strings, not mappings.
-        # `result` and `context` are bare list items, never mappings, so the
-        # suggested entries have to differ by key: `- result:` with a value
-        # under it is a mapping entry naming a variable `result` that does not
-        # exist, and following it earlier produced exactly that error.
+        # keys: a generic example would point at the wrong shape. Split on the
+        # value rather than the key, so the suggestion never drops what the
+        # user wrote: a key carrying a value keeps it as `- k:`, and only a
+        # bare key is suggested bare. `result` and `context` take a value like
+        # any other target, so they are not special here.
         items = " then ".join(
-            f"`- {k}`" if k in ("result", "context") else f"`- {k}:`" for k in keys
+            f"`- {k}:`" if isinstance(elem[k], ContributeValue) else f"`- {k}`"
+            for k in keys
         )
         suggestion = f"\n\n  help: give each key its own entry in the list: {items}"
     body = textwrap.fill(
@@ -2197,17 +2178,6 @@ def process_contribution(
                     fallback=[],
                 )
             target, contribute_value = list(elem.items()).pop()
-            if target in ("result", "context"):
-                msg = (
-                    f"`{target}` in `contribute:` takes no value: it is written as "
-                    f"the bare list item `- {target}`, not as a mapping"
-                )
-                raise PDLRuntimeError(
-                    msg,
-                    loc=loc,
-                    trace=ErrorBlock(msg=msg, pdl__location=loc, program=block),
-                    fallback=[],
-                )
             try:
                 result, value_trace = process_expr(scope, contribute_value.value, loc)
             except PDLRuntimeExpressionError as exc:
@@ -2218,6 +2188,11 @@ def process_contribution(
                     source_exception=exc,
                 ) from exc
             elem = {target: ContributeValue(value=value_trace)}
+            if target in (
+                ContributeTarget.RESULT,
+                ContributeTarget.CONTEXT,
+            ):
+                return scope, elem
         case _:
             msg = _bad_contribution_message(elem)
             raise PDLRuntimeError(
