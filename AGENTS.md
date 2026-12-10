@@ -36,7 +36,7 @@ The upstream project is `IBM/prompt-declaration-language`; documentation is publ
 
 ## Setup
 
-Python 3.11+ is required (CI matrix: 3.11, 3.12, 3.14; mypy targets 3.12).
+Python 3.11+ is required (CI matrix: 3.11, 3.12, 3.14, 3.15; mypy targets 3.12).
 
 ```bash
 python -m venv .venv && source .venv/bin/activate
@@ -129,8 +129,8 @@ The variation is not random. Generation is greedy (`temperature: 0`, `seed: 0`) 
 byte for byte on a given runner; it differs between runners because llama.cpp picks its SIMD kernels
 from the CPU feature flags and the rounding differences flip the occasional token. The Python
 version has no effect at all — 3.11, 3.12 and 3.14 produce byte-identical output on one machine —
-so the three matrix jobs are three independent draws from the same CPU-class distribution, and a
-nightly is roughly three times as likely to hit an unrecorded class as a single run. The variants
+so the four matrix jobs are four independent draws from the same CPU-class distribution, and a
+nightly is roughly four times as likely to hit an unrecorded class as a single run. The variants
 therefore track the CPU generations in the runner pool and converge after a few runs. The Ollama
 version and the model cache key are pinned in `.github/actions/ollama/action.yml`; changing either
 invalidates every recorded result.

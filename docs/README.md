@@ -38,7 +38,7 @@ PDL can also be used as a probabilistic programming language. See [PPDL](https:/
 
 ## Interpreter Installation
 
-The interpreter has been tested with Python versions **3.11**, **3.12**, and **3.14**, on macOS and Linux. For Windows, please use WSL.
+The interpreter has been tested with Python versions **3.11**, **3.12**, **3.14**, and **3.15**, on macOS and Linux. For Windows, please use WSL.
 
 To install the requirements for `pdl`, execute the command:
 
