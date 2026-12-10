@@ -28,6 +28,10 @@ jobs:
         uses: actions/setup-node@v6
         with:
           node-version: 24
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
       - name: Install dependencies
         # sleep 2 to wait for ollama to be running... hack warning
         run: |
@@ -36,7 +40,7 @@ jobs:
           wait
       - name: Run interpreter tests
         run: |
-          python3.12 -mvenv venv
+          python -m venv venv
           source venv/bin/activate
           pip install nested-diff
           npm run test:interpreter
