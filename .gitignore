@@ -160,6 +160,8 @@ test.jsonl
 train.jsonl
 validation.jsonl
 experiments/
+test_experiments/
+tests/data/optimized_optimizer_gsm8k.pdl
 
 # Built docs
 _site

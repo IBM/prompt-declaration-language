@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ['3.11', '3.12', '3.14']
+        python-version: ['3.11', '3.12', '3.14', '3.15']
     steps:
       # This workflow only runs on schedule/workflow_dispatch, i.e. in the
       # default-branch context that can write to the Actions cache. Only ever

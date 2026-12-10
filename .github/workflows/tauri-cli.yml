@@ -27,10 +27,11 @@ jobs:
         uses: actions/setup-node@v6
         with:
           node-version: 24
+      - name: Refresh apt indexes
+        uses: ./.github/actions/apt-update
       - name: Install dependencies
         run: |
-          npm ci & sudo apt update && \
-            sudo apt install -y libgtk-3-dev libwebkit2gtk-4.1-dev librsvg2-dev patchelf at-spi2-core
+          npm ci & sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev librsvg2-dev patchelf at-spi2-core
           wait
       # Sets up an Ollama server and pulls the models used by the demos below
       - name: Set up Ollama

@@ -28,15 +28,21 @@ jobs:
         uses: actions/setup-node@v6
         with:
           node-version: 24
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Refresh apt indexes
+        uses: ./.github/actions/apt-update
       - name: Install dependencies
         # sleep 2 to wait for ollama to be running... hack warning
         run: |
-          npm ci & sudo apt update && sudo apt install -y libgtk-3-dev libwebkit2gtk-4.1-dev librsvg2-dev patchelf at-spi2-core &
+          npm ci & sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev librsvg2-dev patchelf at-spi2-core &
             (curl -fsSL https://ollama.com/install.sh | sudo -E sh && sleep 2)
           wait
       - name: Run interpreter tests
         run: |
-          python3.12 -mvenv venv
+          python -m venv venv
           source venv/bin/activate
           pip install nested-diff
           npm run test:interpreter
