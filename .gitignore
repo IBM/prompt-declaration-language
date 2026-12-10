@@ -157,6 +157,7 @@ test.jsonl
 train.jsonl
 validation.jsonl
 experiments/
+test_experiments/
 
 # Built docs
 _site
