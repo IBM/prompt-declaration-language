@@ -8,9 +8,12 @@ from pydantic import ValidationError
 from .pdl_ast import PDLException, PdlLocationType, Program, empty_block_location
 from .pdl_location_utils import (
     UNNAMED_SOURCE,
+    DuplicateKeyError,
     SourceMark,
+    get_loc_string,
     is_unnamed,
     load_with_marks,
+    located_message,
     program_location,
     register_source,
 )
@@ -19,6 +22,107 @@ from .pdl_schema_error_analyzer import analyze_errors
 
 class PDLParseError(PDLException):
     pass
+
+
+class PDLDuplicateKeyError(PDLParseError):
+    """A mapping key was written more than once.
+
+    **Not** a `yaml.YAMLError`, and that is deliberate. `text: a` written twice
+    is valid YAML: PyYAML parses it, builds a dict holding the second value, and
+    any other YAML tool the user reaches for will confirm it. The rule that a PDL
+    program may not do that is PDL's own, because the alternative is discarding
+    a block in silence. So `except yaml.YAMLError`, meaning "the document is
+    malformed", does not catch it, and the message never calls the file invalid
+    YAML.
+
+    It is a `PDLParseError`, so every `except PDLParseError` -- the CLI,
+    `pdl-lint`, `include:` and `import:` -- reports it like any other parse
+    failure.
+    """
+
+
+DUPLICATE_KEY_RULE = (
+    "A YAML mapping gives each key one value. Most YAML readers accept a key "
+    "written more than once and silently keep the last value, discarding the "
+    "ones before it; PDL rejects the program instead of choosing between them "
+    "for you."
+)
+
+_KEY_MAX = 40
+"""How much of a repeated key is quoted. YAML allows a block scalar as a key, so
+a key can be arbitrarily long and can contain newlines."""
+
+
+def _key_label(key: str) -> str:
+    """A repeated key as it may be quoted in a message: one line, bounded length."""
+    folded = " ".join(key.split())
+    if len(folded) > _KEY_MAX:
+        return folded[: _KEY_MAX - 1] + "…"
+    return folded
+
+
+def _and_list(items: tuple[str, ...]) -> str:
+    """`a`, `a` and `b`, `a`, `b` and `c` -- each backquoted."""
+    quoted = [f"`{_key_label(i)}`" for i in items]
+    if len(quoted) == 1:
+        return quoted[0]
+    return ", ".join(quoted[:-1]) + " and " + quoted[-1]
+
+
+def duplicate_key_error(exc: DuplicateKeyError, file_name: str) -> PDLDuplicateKeyError:
+    """Give a repeated key the file it was found in, and word the error.
+
+    `load_with_marks` collected the facts -- both marks, the count, the mapping's
+    block path -- and stopped there, because it is handed a source and never a
+    name. This is the only place that has both.
+
+    The header is the *second* occurrence, the one that would have silently
+    replaced the first, and the next line points at the first, in the same
+    `file:line:col` form so an editor can jump to either. Where the program has
+    more repeats than this one, they are counted in the closing lines rather
+    than listed, so the header and the two positions always describe one pair.
+    """
+    found = exc.duplicate
+    shown = _key_label(found.key)
+    times = "twice" if found.count == 2 else f"{found.count} times"
+    again = PdlLocationType(
+        file=file_name,
+        # The key is quoted as `shown` so a block-scalar key stays one line.
+        path=[*found.path, shown],
+        line=found.again.line,
+        col=found.again.col,
+    )
+    first = PdlLocationType(
+        file=file_name, path=[], line=found.first.line, col=found.first.col
+    )
+    action = "Remove one of them." if found.count == 2 else "Remove all but one."
+    messages = [
+        located_message(
+            again, f"The key `{shown}` is written {times} in the same mapping"
+        ),
+        get_loc_string(first) + f"`{shown}` is first written here",
+        f"{DUPLICATE_KEY_RULE} {action}",
+    ]
+    if found.count > 2:
+        messages.append(
+            f"`{shown}` is written {found.count} times in this mapping; the two "
+            "positions above are the first two."
+        )
+    if found.siblings:
+        verb = "is" if len(found.siblings) == 1 else "are"
+        messages.append(
+            f"{_and_list(found.siblings)} {verb} also written more than once in "
+            "this mapping."
+        )
+    other_mappings = exc.other_mappings
+    if other_mappings:
+        plural = "" if other_mappings == 1 else "s"
+        verb = "has" if other_mappings == 1 else "have"
+        messages.append(
+            f"{other_mappings} other mapping{plural} in this program {verb} a "
+            "repeated key too."
+        )
+    return PDLDuplicateKeyError(messages)
 
 
 def parse_file(pdl_file: str | Path) -> tuple[Program, PdlLocationType]:
@@ -32,7 +136,10 @@ def _parse_str_cached(
     pdl_str: str, file_name: str
 ) -> tuple[Program, PdlLocationType, dict[str, SourceMark]]:
     """`parse_str`'s body. The marks come back out so the caller can re-register."""
-    prog_dict, marks = load_with_marks(pdl_str)
+    try:
+        prog_dict, marks = load_with_marks(pdl_str)
+    except DuplicateKeyError as exc:
+        raise duplicate_key_error(exc, file_name) from exc
     # The source is registered before anything can fail on it: `parse_dict`
     # reports schema errors through `append`, which resolves against exactly
     # this entry.
