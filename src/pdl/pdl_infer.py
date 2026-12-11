@@ -6,11 +6,10 @@ from typing import Any, Literal, Optional, TypedDict
 from matplotlib import pyplot as plt
 
 from ._version import version
-from .pdl import InterpreterConfig, _load_initial_scope, _scope_error_text
+from .pdl import InterpreterConfig
 from .pdl_ast import (
     PDLException,
     PdlLocationType,
-    PDLScopeError,
     PdlUsage,
     Program,
 )
@@ -25,10 +24,10 @@ from .pdl_inference import (
     infer_smc,
     infer_smc_parallel,
 )
+from .pdl_initial_scope import load_initial_scope
 from .pdl_interpreter_state import ScopeType
 from .pdl_parser import parse_dict, parse_file, parse_str
 from .pdl_scheduler import create_event_loop_thread
-from .pdl_utils import validate_scope
 
 
 class PpdlConfig(TypedDict, total=False):
@@ -255,18 +254,8 @@ def main():
         parser.print_help()
         return 0
 
-    defaults_origin, defaults_file = "builtin", ""
     try:
-        initial_scope, defaults_origin, defaults_file = _load_initial_scope(
-            args.data_file, args.data, program=args.pdl
-        )
-        validate_scope(initial_scope)
-    except PDLScopeError as exc:
-        print(
-            _scope_error_text(exc, defaults_origin, defaults_file, args.pdl),
-            file=sys.stderr,
-        )
-        return 1
+        initial_scope = load_initial_scope(args.data_file, args.data, program=args.pdl)
     except PDLException as exc:
         print(exc.text, file=sys.stderr)
         return 1

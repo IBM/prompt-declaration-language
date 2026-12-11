@@ -23,8 +23,9 @@ from pathlib import Path
 import pytest
 import yaml
 
-from pdl.pdl import _load_initial_scope, exec_dict, exec_file, main
+from pdl.pdl import exec_dict, exec_file, main
 from pdl.pdl_ast import PDLException, PDLRuntimeError, PDLScopeError
+from pdl.pdl_initial_scope import load_initial_scope
 from pdl.pdl_parser import (
     PDLFileNotFoundError,
     PDLIsADirectoryError,
@@ -567,11 +568,21 @@ def test_well_formed_scope_is_merged_in_order(tmp_path):
     # A data file may still repeat a key: `-f` and `-d` carry data, not program
     # text, and keep `yaml.safe_load`'s last-one-wins reading.
     data_file.write_text("a: 1\na: 2\nb: 3\n", encoding="utf-8")
-    scope, origin, origin_file = _load_initial_scope(str(data_file), "{b: 4}")
+    scope = load_initial_scope(str(data_file), "{b: 4}")
     assert scope["a"] == 2
     assert scope["b"] == 4
     assert "pdl_model_default_parameters" in scope
-    assert (origin, origin_file) == ("builtin", "")
+
+
+def test_a_malformed_model_default_is_still_a_scope_error():
+    """The rendered error keeps the type and fields `validate_scope` raised."""
+    with pytest.raises(PDLScopeError) as caught:
+        load_initial_scope(None, "{pdl_model_default_parameters: [3]}")
+    assert caught.value.reason == "entry-not-a-mapping"
+    assert isinstance(caught.value, ValueError)
+    assert caught.value.text.startswith(
+        "--data - malformed `pdl_model_default_parameters`"
+    )
 
 
 def test_an_included_file_that_does_not_exist_still_raises_file_not_found(
