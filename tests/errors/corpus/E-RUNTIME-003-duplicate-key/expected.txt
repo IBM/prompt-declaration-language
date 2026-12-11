@@ -4,9 +4,19 @@ $ exit: 1
 (empty)
 
 --- stderr ---
-prog.pdl:2:5 - Attempting to include invalid yaml: sub/included.pdl
+prog.pdl:2:5 - cannot include `sub/included.pdl`: it is not a valid PDL program
   in text[0]
-sub/included.pdl:2:1 - The key `text` is written twice in the same mapping
+
+sub/included.pdl:2:1 - the key `text` is written twice in the same mapping
   in text
-sub/included.pdl:1:1 - `text` is first written here
-A YAML mapping gives each key one value. Most YAML readers accept a key written more than once and silently keep the last value, discarding the ones before it; PDL rejects the program instead of choosing between them for you. Remove one of them.
+
+1 | text: hello
+  | ^ first written here
+2 | text: world
+  | ^ written again here
+
+  A YAML mapping gives each key one value. Most YAML readers accept a key
+  written more than once and silently keep the last value, discarding the ones
+  before it; PDL rejects the program instead of choosing between them for you.
+
+  help: remove one of them, or merge them into a single `text:`.

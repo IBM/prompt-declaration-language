@@ -4,6 +4,12 @@ $ exit: 1
 (empty)
 
 --- stderr ---
-Traceback (most recent call last):
-  ...
-FileNotFoundError: [Errno 2] No such file or directory: 'b.pdl'
+sub/a.pdl:2:5 - cannot include `b.pdl`: no such file
+  in text[0]
+
+  `include:` reads a PDL program from the file it names. `sub/b.pdl` exists,
+  next to the file that contains this `include:`.
+
+  note: `include:` paths are resolved from the current directory, not from the
+        directory of the file that contains this `include:`.
+  help: did you mean `include: sub/b.pdl`?

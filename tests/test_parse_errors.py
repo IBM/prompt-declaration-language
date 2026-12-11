@@ -585,21 +585,6 @@ def test_a_malformed_model_default_is_still_a_scope_error():
     )
 
 
-def test_an_included_file_that_does_not_exist_still_raises_file_not_found(
-    tmp_path,
-):
-    """`include:` keeps today's behaviour until it has a diagnostic of its own.
-
-    The `parse_file` diagnostic is worded for a command-line argument, so it is
-    not shown for an `include:` target.
-    """
-    program = tmp_path / "prog.pdl"
-    program.write_text("include: does_not_exist.pdl\n", encoding="utf-8")
-    with pytest.raises(FileNotFoundError) as caught:
-        exec_file(program)
-    assert not isinstance(caught.value, PDLParseError)
-
-
 @pytest.mark.parametrize(
     "code,nested",
     [

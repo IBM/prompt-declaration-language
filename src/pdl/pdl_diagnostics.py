@@ -844,6 +844,391 @@ def yaml_diagnostic(  # pylint: disable=too-many-arguments
 
 
 # --------------------------------------------------------------------------
+# Duplicate mapping keys: E-PARSE-003
+# --------------------------------------------------------------------------
+#
+# The one diagnostic in this module whose subject PyYAML did *not* object to.
+# `text: a` twice is valid YAML by every reader's reckoning and builds a mapping
+# holding `b`; the rule that it may not appear in a PDL program is PDL's own. So
+# the message never says "not valid YAML" -- a reader who checked the same file
+# with another YAML tool and was told it parses would be right.
+
+_KEY_MAX = 40
+"""How much of a repeated key is quoted. YAML allows a block scalar as a key, so
+a key can be arbitrarily long and can contain newlines."""
+
+_DUPLICATE_RULE = (
+    "A YAML mapping gives each key one value. Most YAML readers accept a key "
+    "written more than once and silently keep the last value, discarding the "
+    "ones before it; PDL rejects the program instead of choosing between them "
+    "for you."
+)
+
+
+def _key_label(key: str) -> str:
+    """A repeated key as it may be quoted in prose: one line, bounded length."""
+    folded = " ".join(key.split())
+    if len(folded) > _KEY_MAX:
+        return folded[: _KEY_MAX - 1] + "…"
+    return folded
+
+
+def _and_list(items: Sequence[str]) -> str:
+    """`a`, `a` and `b`, `a`, `b` and `c` -- each backquoted."""
+    quoted = [f"`{_key_label(i)}`" for i in items]
+    if len(quoted) == 1:
+        return quoted[0]
+    return ", ".join(quoted[:-1]) + " and " + quoted[-1]
+
+
+def duplicate_key_diagnostic(  # pylint: disable=too-many-arguments
+    *,
+    key: str,
+    file: str,
+    source: str,
+    first_line: int,
+    first_col: int,
+    again_line: int,
+    again_col: int,
+    count: int = 2,
+    block_path: Sequence[str] = (),
+    siblings: Sequence[str] = (),
+    other_mappings: int = 0,
+) -> Diagnostic:
+    """E-PARSE-003. A mapping key written more than once.
+
+    The header is the *second* occurrence, the one that would have silently
+    replaced the first, and the excerpt shows both, so the edit is in view.
+    ``block_path`` is the path of the mapping; the `in` line names the
+    repeated key inside it.
+
+    Everything the caller passes is true of *one* mapping and one key. Where a
+    program has more than one repeat, the surplus is reported as counts in
+    ``note:`` lines rather than folded into the headline, so that the header,
+    the excerpt and the ``help:`` all describe the same pair.
+    """
+    shown = _key_label(key)
+    times = "twice" if count == 2 else f"{count} times"
+    notes = [Note("rule", _DUPLICATE_RULE)]
+    if count > 2:
+        notes.append(
+            Note(
+                "note",
+                f"`{shown}` is written {count} times here; the two shown above "
+                "are the first two.",
+            )
+        )
+    if siblings:
+        verb = "is" if len(siblings) == 1 else "are"
+        notes.append(
+            Note(
+                "note",
+                f"{_and_list(siblings)} {verb} also written more than once in "
+                "this mapping.",
+            )
+        )
+    if other_mappings:
+        plural = "" if other_mappings == 1 else "s"
+        verb = "has" if other_mappings == 1 else "have"
+        notes.append(
+            Note(
+                "note",
+                f"{other_mappings} other mapping{plural} in this program "
+                f"{verb} a repeated key too.",
+            )
+        )
+    action = "remove one of them" if count == 2 else "remove all but one"
+    return Diagnostic(
+        code="E-PARSE-003",
+        message=f"the key `{shown}` is written {times} in the same mapping",
+        file=file,
+        spans=[
+            Span(line=first_line, col=first_col, label="first written here"),
+            Span(
+                line=again_line,
+                col=again_col,
+                label="written again here",
+                primary=True,
+            ),
+        ],
+        # The key is quoted as `shown`, so a block-scalar key stays one line.
+        block_path=[*block_path, shown],
+        source=source,
+        notes=notes,
+        suggestions=[Suggestion(f"{action}, or merge them into a single `{shown}:`.")],
+    )
+
+
+# --------------------------------------------------------------------------
+# Reading an included or imported program: E-RUNTIME-001, E-RUNTIME-002
+# --------------------------------------------------------------------------
+#
+# These are *inside* a program: the location is the `include:` or `import:`
+# block, which the runtime error path renders as the header, and the file that
+# could not be read lives in the message. So the diagnostics below carry no
+# location of their own.
+
+
+def _as_written(written: str, candidate: Path, keyword: str) -> str:
+    """Name ``candidate`` the way the user writes this block's path.
+
+    `import:` appends `.pdl` to a path that does not end in it, so both forms
+    resolve and the user's own choice is kept: the suggestion is then a minimal
+    edit rather than a style correction. `include:` takes the path as written.
+    """
+    text = str(candidate)
+    if keyword == "import" and not written.endswith(".pdl") and text.endswith(".pdl"):
+        return text[: -len(".pdl")]
+    return text
+
+
+def _program_candidates(search_dir: Path, importing: Path | None) -> list[Path]:
+    """The `.pdl` files in ``search_dir`` the block could plausibly name.
+
+    The file holding the block is dropped. It is always in the list when the
+    path points at its own directory, and naming yourself is a cycle, never the
+    intended fix.
+    """
+    candidates = _pdl_files(search_dir)
+    if importing is None:
+        return candidates
+    try:
+        own = importing.resolve()
+        return [p for p in candidates if p.resolve() != own]
+    except OSError:  # pragma: no cover - unresolvable path
+        return candidates
+
+
+def _read_rule(written: str, display: str, cwd: Path, keyword: str) -> str:
+    """Why the file PDL opened is not the string the user typed.
+
+    Two independent reasons, either, both or neither: the appended ``.pdl``
+    suffix and the directory PDL resolves from. Only the ones that apply are
+    named.
+    """
+    from_cwd = cwd not in (Path("."), Path(""))
+    if keyword == "import" and not written.endswith(".pdl"):
+        rule = (
+            f"`import: {written}` looks for the file `{display}`: PDL appends "
+            "`.pdl` to an import path that does not already end in it."
+        )
+        if from_cwd:
+            rule += f" It is resolved from `{cwd}/`."
+        return rule
+    if from_cwd:
+        return f"`{keyword}: {written}` is resolved from `{cwd}/`."
+    return f"`{keyword}:` reads a PDL program from the file it names."
+
+
+def _beside(importing: Path | None, resolved: Path, cwd: Path) -> Path | None:
+    """The file the path names if read from the directory of the file holding it.
+
+    None unless that directory differs from the one PDL resolves from and the
+    file exists there. An absolute path resolves the same from anywhere.
+    """
+    if importing is None or importing.parent == cwd:
+        return None
+    try:
+        relative = resolved.relative_to(cwd)
+    except ValueError:
+        return None
+    sibling = importing.parent / relative
+    return sibling if sibling.is_file() else None
+
+
+def _missing_program(  # pylint: disable=too-many-locals,too-many-return-statements
+    written: str,
+    resolved: Path,
+    cwd: Path,
+    importing: Path | None,
+    keyword: str,
+) -> tuple[str, str, Suggestion]:
+    """Headline, evidence and next action for an `include:`/`import:` that found nothing.
+
+    Branches are checked in order and the first match wins. The directory
+    searched is ``resolved.parent``, the one PDL actually opened in, so nothing
+    here can claim to have looked somewhere PDL did not.
+    """
+    display = str(resolved)
+    headline = f"cannot {keyword} `{written}`: no such file"
+    if display != written:
+        headline += f" `{display}`"
+
+    search_dir = resolved.parent
+    lower, capital = _directory_phrase(search_dir)
+    cwd_lower, _ = _directory_phrase(cwd)
+    base_help = Suggestion(f"check the path; it is resolved relative to {cwd_lower}.")
+
+    # 1. The suffix trap: the file the user named is right there, and `import:`
+    #    cannot read it. Phrased conditionally, because a rename followed
+    #    blindly turns this error into a schema error when the file is data.
+    unsuffixed = cwd / written
+    if keyword == "import" and not written.endswith(".pdl") and unsuffixed.is_file():
+        evidence = (
+            f"`{unsuffixed}` exists, but `import:` reads only files whose names "
+            "end in `.pdl`."
+        )
+        renamed = Path(written).with_suffix(".pdl")
+        if Path(written).suffix:
+            action = (
+                f"if `{unsuffixed}` is a PDL program, rename it to `{renamed}` "
+                f"and write `import: {Path(written).with_suffix('')}`."
+            )
+        else:
+            action = f"if `{unsuffixed}` is a PDL program, rename it to `{renamed}`."
+        return headline, evidence, Suggestion(action)
+
+    # 2. The path is right relative to the file holding the block, which is not
+    #    where PDL resolves it from. The fix is the same file, spelled from the
+    #    directory PDL does resolve from.
+    sibling = _beside(importing, resolved, cwd)
+    if sibling is not None:
+        try:
+            respelled = sibling.relative_to(cwd)
+        except ValueError:
+            respelled = sibling
+        return (
+            headline,
+            f"`{sibling}` exists, next to the file that contains this "
+            f"`{keyword}:`.",
+            Suggestion(
+                f"did you mean `{keyword}: "
+                f"{_as_written(written, respelled, keyword)}`?"
+            ),
+        )
+
+    candidates = _program_candidates(search_dir, importing)
+
+    # A block inside an included or imported file whose path resolves back to
+    # the top-level program's directory. The top-level program sits there and is
+    # not the file holding the block, so `_program_candidates` keeps it -- and
+    # naming it from a file it included is a cycle. The suggestions below are
+    # withheld in that shape; the facts are still stated.
+    would_cycle = importing is not None and search_dir == cwd != importing.parent
+
+    # 3. A near miss, matched on what the user *wrote* rather than on the
+    #    suffixed form: scoring `nosuch.pdl` against `helper.pdl` would credit
+    #    every candidate with the four characters PDL itself added.
+    names = [p.stem for p in candidates]
+    matches = difflib.get_close_matches(Path(written).stem, names, n=1, cutoff=0.7)
+    if matches and not would_cycle:
+        best = candidates[names.index(matches[0])]
+        respelled = Path(written).parent / best.name
+        return (
+            headline,
+            "Nothing exists at that path.",
+            Suggestion(
+                f"did you mean `{keyword}: "
+                f"{_as_written(written, respelled, keyword)}`?"
+            ),
+        )
+
+    if not search_dir.exists():
+        return headline, f"{capital} does not exist.", base_help
+
+    if candidates:
+        listing = f"{capital} contains {_dir_listing(candidates)}."
+        if would_cycle:
+            return headline, listing, base_help
+        respelled = Path(written).parent / candidates[0].name
+        return (
+            headline,
+            listing,
+            Suggestion(
+                f"name one of them, e.g. `{keyword}: "
+                f"{_as_written(written, respelled, keyword)}`."
+            ),
+        )
+
+    return (
+        headline,
+        f"Nothing exists at that path, and {lower} contains no other `.pdl` files.",
+        base_help,
+    )
+
+
+def program_read_diagnostic(  # pylint: disable=too-many-arguments
+    *,
+    keyword: str,
+    written: str,
+    resolved: Path,
+    cwd: Path,
+    exc: OSError,
+    importing: Path | None = None,
+) -> Diagnostic:
+    """E-RUNTIME-001 (`include:`), E-RUNTIME-002 (`import:`): the file named cannot be read.
+
+    ``written`` is what the user typed and ``resolved`` is what PDL opened; the
+    two differ whenever PDL appended `.pdl` or prefixed the directory paths are
+    resolved from, ``cwd``. ``importing`` is the file holding the block, or
+    None when the program is not a file.
+
+    Classification is on ``resolved.is_dir()`` rather than on the exception, for
+    the same reason as `source_read_diagnostic`: Windows raises
+    `PermissionError` for `open()` on a directory.
+    """
+    display = str(resolved)
+    cwd_lower, _ = _directory_phrase(cwd)
+
+    if resolved.is_dir():
+        if display == written:
+            headline = f"cannot {keyword} `{written}`: it is a directory, not a file"
+        else:
+            headline = (
+                f"cannot {keyword} `{written}`: `{display}` is a directory, not a file"
+            )
+        evidence = f"A directory cannot be {keyword}d."
+        inside = _pdl_files(resolved)
+        if inside:
+            suggestion = Suggestion(
+                "name a program inside it, e.g. "
+                f"`{keyword}: {_as_written(written, Path(written) / inside[0].name, keyword)}`."
+            )
+        else:
+            suggestion = Suggestion("give the path of a PDL program file.")
+    elif isinstance(exc, FileNotFoundError):
+        headline, evidence, suggestion = _missing_program(
+            written, resolved, cwd, importing, keyword
+        )
+    elif isinstance(exc, PermissionError):
+        headline = (
+            f"cannot {keyword} `{written}`: permission denied reading `{display}`"
+        )
+        evidence = "The file exists, but this user cannot read it."
+        suggestion = Suggestion(
+            f"check the file's permissions, e.g. `ls -l {display}`."
+        )
+    else:
+        detail = exc.strerror or str(exc)
+        headline = f"cannot {keyword} `{written}`: cannot read `{display}` ({detail})"
+        evidence = "The file could not be opened."
+        suggestion = Suggestion(
+            f"check the path; it is resolved relative to {cwd_lower}."
+        )
+
+    notes = [Note("rule", f"{_read_rule(written, display, cwd, keyword)} {evidence}")]
+    # Said only where the distinction bites: paths are resolved from one
+    # directory for the whole run, so a block inside a file elsewhere does not
+    # resolve from that file's directory.
+    if importing is not None and importing.parent != cwd:
+        notes.append(
+            Note(
+                "note",
+                f"`{keyword}:` paths are resolved from {cwd_lower}, not from the "
+                f"directory of the file that contains this `{keyword}:`.",
+            )
+        )
+
+    return Diagnostic(
+        code="E-RUNTIME-001" if keyword == "include" else "E-RUNTIME-002",
+        message=headline,
+        show_location=False,
+        notes=notes,
+        suggestions=[suggestion],
+    )
+
+
+# --------------------------------------------------------------------------
 # Scope validation: E-CLI-004
 # --------------------------------------------------------------------------
 
