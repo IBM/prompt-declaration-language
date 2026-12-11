@@ -141,11 +141,12 @@ from .pdl_context import (
     deserialize,
     ensure_context,
 )
+from .pdl_diagnostics import wrap
 from .pdl_interpreter_state import InterpreterState, ScopeType
 from .pdl_lazy import PdlConst, PdlDict, PdlLazy, PdlList, lazy_apply
 from .pdl_llms import LitellmModel
 from .pdl_location_utils import append, located_message, nested_source_name
-from .pdl_parser import PDLParseError, parse_file, parse_str
+from .pdl_parser import PDLOSParseError, PDLParseError, parse_file, parse_str
 from .pdl_python_repl import PythonREPL
 from .pdl_scheduler import (
     yield_background,
@@ -241,7 +242,7 @@ def generate(
         if trace_file:
             write_trace(trace_file, trace)
     except PDLParseError as exc:
-        print("\n".join(exc.message), file=sys.stderr)
+        print(exc.text, file=sys.stderr)
         return 1
     except PDLRuntimeError as exc:
         if exc.loc is None:
@@ -2605,6 +2606,32 @@ def process_call_code(
                 )
             except KeyboardInterrupt as exc:
                 raise exc from exc
+            except PDLParseError as exc:
+                # The generated program's own diagnostic already carries its
+                # location, excerpt and advice; it is quoted as text under a
+                # header that says which block produced it, never as a repr.
+                message = "\n".join(
+                    [
+                        "the code of this `lang: pdl` block is not a valid PDL "
+                        "program",
+                        "",
+                        *wrap(
+                            "the block's code is parsed as a program of its own. "
+                            "In the error below, line numbers count lines of "
+                            "that code, not of the file that contains the block.",
+                            "  note: ",
+                            " " * 8,
+                        ),
+                        "",
+                        exc.text,
+                    ]
+                )
+                raise PDLRuntimeError(
+                    message,
+                    loc=loc,
+                    trace=block.model_copy(update={"code": code_s}),
+                    source_exception=exc,
+                ) from exc
             except Exception as exc:
                 raise PDLRuntimeError(
                     f"PDL Code error: {repr(exc)}",
@@ -2833,8 +2860,17 @@ def process_include(
         )
         include_trace = block.model_copy(update={"pdl__trace": trace})
         return result, background, scope, include_trace
+    except PDLOSParseError as exc:
+        # `parse_file` words an unreadable file for the `pdl` command line. An
+        # `include:` target is not a command-line argument, so it is not reported
+        # with that advice: the `OSError` is raised as it was before
+        # `parse_file` wrapped it, until `include:` has a diagnostic of its own.
+        cause = exc.__cause__
+        if isinstance(cause, OSError):
+            raise cause from None  # pylint: disable=raising-non-exception
+        raise
     except PDLParseError as exc:
-        message = f"Attempting to include invalid yaml: {str(file)}\n{exc.message}"
+        message = f"Attempting to include invalid yaml: {str(file)}\n{exc.text}"
         raise PDLRuntimeError(
             message,
             loc=loc,
@@ -2882,7 +2918,7 @@ def process_import(
         import_trace = block.model_copy(update={"pdl__trace": trace})
         return new_scope, DependentContext([]), scope, import_trace
     except PDLParseError as exc:
-        message = f"Attempting to import invalid yaml: {str(file)}\n{exc.message}"
+        message = f"Attempting to import invalid yaml: {str(file)}\n{exc.text}"
         raise PDLRuntimeError(
             message,
             loc=loc,

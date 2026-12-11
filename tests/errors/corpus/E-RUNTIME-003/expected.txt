@@ -6,4 +6,5 @@ $ exit: 1
 --- stderr ---
 prog.pdl:2:5 - Attempting to include invalid yaml: sub/included.pdl
   in text[0]
-['sub/included.pdl:2:1 - Field not allowed: descrption\n  in descrption']
+sub/included.pdl:2:1 - Field not allowed: descrption
+  in descrption

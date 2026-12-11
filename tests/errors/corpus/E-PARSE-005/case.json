@@ -1,6 +1,5 @@
 {
   "id": "E-PARSE-005",
   "title": "non-UTF-8 bytes in source",
-  "expect_exit": 1,
-  "traceback_expected": true
+  "expect_exit": 1
 }

@@ -1,17 +1,17 @@
 import argparse
+import sys
 from pathlib import Path
 from typing import Any, Literal, Optional, TypedDict
 
-import yaml
 from matplotlib import pyplot as plt
 
 from ._version import version
 from .pdl import InterpreterConfig
 from .pdl_ast import (
+    PDLException,
     PdlLocationType,
     PdlUsage,
     Program,
-    get_default_model_parameters,
 )
 from .pdl_distributions import Categorical, viz
 from .pdl_inference import (
@@ -24,10 +24,10 @@ from .pdl_inference import (
     infer_smc,
     infer_smc_parallel,
 )
+from .pdl_initial_scope import load_initial_scope
 from .pdl_interpreter_state import ScopeType
 from .pdl_parser import parse_dict, parse_file, parse_str
 from .pdl_scheduler import create_event_loop_thread
-from .pdl_utils import validate_scope
 
 
 class PpdlConfig(TypedDict, total=False):
@@ -254,13 +254,11 @@ def main():
         parser.print_help()
         return 0
 
-    initial_scope = {"pdl_model_default_parameters": get_default_model_parameters()}
-    if args.data_file is not None:
-        with open(args.data_file, "r", encoding="utf-8") as scope_fp:
-            initial_scope = initial_scope | yaml.safe_load(scope_fp)
-    if args.data is not None:
-        initial_scope = initial_scope | yaml.safe_load(args.data)
-    validate_scope(initial_scope)
+    try:
+        initial_scope = load_initial_scope(args.data_file, args.data, program=args.pdl)
+    except PDLException as exc:
+        print(exc.text, file=sys.stderr)
+        return 1
 
     config = InterpreterConfig(
         cwd=Path(args.pdl).parent,

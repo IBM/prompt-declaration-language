@@ -33,6 +33,7 @@ from typing import Any, Iterator, Mapping, Sequence
 import yaml
 
 from .pdl_ast import PdlLocationType
+from .pdl_diagnostics import join_path
 
 UNNAMED_SOURCE = "<program>"
 """What a source parsed from a string with no file name is called.
@@ -72,16 +73,6 @@ def is_unnamed(file: str) -> bool:
     return file in ("", UNNAMED_SOURCE) or (
         file.startswith(NESTED_SOURCE_PREFIX) and file.endswith(NESTED_SOURCE_SUFFIX)
     )
-
-
-def join_path(path: Sequence[str]) -> str:
-    """Spell a block path the way PDL writes it: `text[0].code`, `defs.f.return`."""
-    out = ""
-    for segment in path:
-        if out and not segment.startswith("["):
-            out += "."
-        out += segment
-    return out
 
 
 def source_hint(file: str) -> str:

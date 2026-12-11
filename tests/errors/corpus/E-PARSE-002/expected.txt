@@ -4,10 +4,11 @@ $ exit: 1
 (empty)
 
 --- stderr ---
-Traceback (most recent call last):
-  ...
-yaml.scanner.ScannerError: while scanning for the next token
-found character '\t' that cannot start any token
-  in "<unicode string>", line 2, column 1:
-    	- hello
-    ^
+prog.pdl:2:1 - not valid YAML: tab character used for indentation
+
+2 |  - hello
+  | ^ tab character
+
+  YAML allows only spaces for indentation.
+
+  help: replace the leading tab on line 2 with spaces.

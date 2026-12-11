@@ -6,4 +6,7 @@ $ exit: 1
 --- stderr ---
 prog.pdl:2:5 - Attempting to include invalid yaml: sub/included.pdl
   in text[0]
-['sub/included.pdl:2:1 - The key `text` is written twice in the same mapping\n  in text', 'sub/included.pdl:1:1 - `text` is first written here', 'A YAML mapping gives each key one value. Most YAML readers accept a key written more than once and silently keep the last value, discarding the ones before it; PDL rejects the program instead of choosing between them for you. Remove one of them.']
+sub/included.pdl:2:1 - The key `text` is written twice in the same mapping
+  in text
+sub/included.pdl:1:1 - `text` is first written here
+A YAML mapping gives each key one value. Most YAML readers accept a key written more than once and silently keep the last value, discarding the ones before it; PDL rejects the program instead of choosing between them for you. Remove one of them.

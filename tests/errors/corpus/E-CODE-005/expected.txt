@@ -4,5 +4,22 @@ $ exit: 1
 (empty)
 
 --- stderr ---
-prog.pdl:3:3 - PDL Code error: ScannerError('while scanning a quoted scalar', <yaml.error.Mark object at 0xADDR>, 'found unexpected end of stream', <yaml.error.Mark object at 0xADDR>)
+prog.pdl:3:3 - the code of this `lang: pdl` block is not a valid PDL program
   in text[0]
+
+  note: the block's code is parsed as a program of its own. In the error
+        below, line numbers count lines of that code, not of the file that
+        contains the block.
+
+<program:prog.pdl#text[0].code>:4:1 - not valid YAML: a quoted string is never closed
+
+2 | - "hello
+  |   ^ this quote is never closed
+...
+4 |
+  | ^ the input ends here, with the string still open
+
+  A PDL program is a YAML document: it must parse as YAML before any PDL rule
+  is checked.
+
+  help: close the quote opened on line 2.

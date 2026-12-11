@@ -7,7 +7,6 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Literal, TypedDict
 
-import yaml
 from pydantic.json_schema import models_json_schema
 
 from . import pdl_interpreter
@@ -15,6 +14,7 @@ from ._version import version
 from .pdl_ast import (
     BlockType,
     PdlBlock,
+    PDLException,
     PdlLocationType,
     PdlUsage,
     Program,
@@ -22,6 +22,7 @@ from .pdl_ast import (
     empty_block_location,
     get_default_model_parameters,
 )
+from .pdl_initial_scope import load_initial_scope
 from .pdl_interpreter import InterpreterState, process_prog
 from .pdl_interpreter_state import ScopeType
 from .pdl_parser import parse_dict, parse_file, parse_str
@@ -286,13 +287,14 @@ def main():
         exec_docker(*args)
         assert False  # unreachable: exec_docker terminate the execution
 
-    initial_scope = {"pdl_model_default_parameters": get_default_model_parameters()}
-    if args.data_file is not None:
-        with open(args.data_file, "r", encoding="utf-8") as scope_fp:
-            initial_scope = initial_scope | yaml.safe_load(scope_fp)
-    if args.data is not None:
-        initial_scope = initial_scope | yaml.safe_load(args.data)
-    validate_scope(initial_scope)
+    # `-f`, `-d` and `validate_scope` all run before `generate`, so `generate`
+    # cannot see them and their failures need their own handler. A failure here
+    # is never about the program: it has not been read yet.
+    try:
+        initial_scope = load_initial_scope(args.data_file, args.data, program=args.pdl)
+    except PDLException as exc:
+        print(exc.text, file=sys.stderr)
+        return 1
 
     match args.stream:
         case "result":
@@ -338,4 +340,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

@@ -7,5 +7,5 @@
     "none",
     "prog.pdl"
   ],
-  "expect_exit": 0
+  "expect_exit": 1
 }
