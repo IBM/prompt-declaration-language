@@ -1,0 +1,10 @@
+{
+  "id": "E-LINT-004",
+  "title": "pdl-lint reports success for a file it never checked",
+  "entry": "pdl-lint",
+  "argv": [
+    "{WORKDIR}/outside.pdl"
+  ],
+  "cwd": "proj",
+  "expect_exit": 0
+}

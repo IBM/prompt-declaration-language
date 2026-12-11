@@ -1,0 +1,6 @@
+{
+  "id": "E-RUNTIME-011",
+  "title": "retry succeeds on the second attempt",
+  "expect_exit": 0,
+  "traceback_expected": true
+}

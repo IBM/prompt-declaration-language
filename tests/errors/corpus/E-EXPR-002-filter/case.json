@@ -1,0 +1,5 @@
+{
+  "id": "E-EXPR-002-filter",
+  "title": "unknown Jinja filter",
+  "expect_exit": 1
+}

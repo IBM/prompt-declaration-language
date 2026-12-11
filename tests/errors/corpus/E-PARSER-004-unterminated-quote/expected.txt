@@ -1,0 +1,7 @@
+$ exit: 0
+
+--- stdout ---
+[["a", "b", "c"], ["unterminated,1\nx,y\n"]]
+
+--- stderr ---
+(empty)

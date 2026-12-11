@@ -138,3 +138,27 @@ args:
         str(exc.value.message)
         == "Syntax error in ${ (x }: unexpected '}', expected ')'"
     )
+
+
+def test_a_function_that_recurses_without_end_fails():
+    """Stands in for corpus entry E-RUNTIME-015, whose transcript is skipped.
+
+    Where Python's recursion limit trips differs between versions, so the text
+    is not stable enough for a golden. What is stable, and what this pins, is
+    that the run fails rather than hanging or succeeding.
+    """
+    prog_str = """
+defs:
+  f:
+    function:
+      n: integer
+    return:
+      call: ${ f }
+      args:
+        n: ${ n + 1 }
+call: ${ f }
+args:
+  n: 0
+"""
+    with pytest.raises(Exception):
+        exec_str(prog_str)

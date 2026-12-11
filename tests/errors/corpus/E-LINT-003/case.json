@@ -1,0 +1,10 @@
+{
+  "id": "E-LINT-003",
+  "title": "pdl-lint never names the file for a Python syntax error",
+  "entry": "pdl-lint",
+  "argv": [
+    "prog.pdl"
+  ],
+  "expect_exit": 1,
+  "traceback_expected": true
+}

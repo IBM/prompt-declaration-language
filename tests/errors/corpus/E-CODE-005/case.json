@@ -1,0 +1,5 @@
+{
+  "id": "E-CODE-005",
+  "title": "a `lang: pdl` block whose program does not parse",
+  "expect_exit": 1
+}

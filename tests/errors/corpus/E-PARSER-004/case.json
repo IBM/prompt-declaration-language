@@ -1,0 +1,5 @@
+{
+  "id": "E-PARSER-004",
+  "title": "csv parser exceeding the field size limit",
+  "expect_exit": 1
+}

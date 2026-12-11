@@ -1,0 +1,5 @@
+{
+  "id": "E-SCHEMA-008",
+  "title": "contribute value fails its union",
+  "expect_exit": 1
+}

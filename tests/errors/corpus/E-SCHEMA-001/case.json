@@ -1,0 +1,5 @@
+{
+  "id": "E-SCHEMA-001",
+  "title": "unknown field in a model block",
+  "expect_exit": 1
+}

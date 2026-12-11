@@ -1,0 +1,6 @@
+{
+  "id": "E-CODE-001-not-text",
+  "title": "code: that is not text",
+  "expect_exit": 1,
+  "traceback_expected": true
+}

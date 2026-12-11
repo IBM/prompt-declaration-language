@@ -1,0 +1,5 @@
+{
+  "id": "E-RUNTIME-015",
+  "title": "a function that recurses without end",
+  "skip": "output depends on where Python's recursion limit trips, which differs between Python versions; the exit code is pinned in tests/test_runtime_errors.py instead"
+}

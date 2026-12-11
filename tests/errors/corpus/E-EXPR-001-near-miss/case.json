@@ -1,0 +1,5 @@
+{
+  "id": "E-EXPR-001-near-miss",
+  "title": "undefined variable one edit from a defined one",
+  "expect_exit": 1
+}

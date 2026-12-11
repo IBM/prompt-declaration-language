@@ -1,0 +1,5 @@
+{
+  "id": "E-PARSER-005",
+  "title": "invalid regex in a parser",
+  "expect_exit": 1
+}

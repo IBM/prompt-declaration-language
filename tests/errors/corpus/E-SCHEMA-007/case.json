@@ -1,0 +1,5 @@
+{
+  "id": "E-SCHEMA-007",
+  "title": "dict fails every block union branch",
+  "expect_exit": 1
+}

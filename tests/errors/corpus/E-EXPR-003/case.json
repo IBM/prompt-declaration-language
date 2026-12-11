@@ -1,0 +1,5 @@
+{
+  "id": "E-EXPR-003",
+  "title": "attribute missing on an object",
+  "expect_exit": 1
+}

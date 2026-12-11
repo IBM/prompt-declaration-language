@@ -1,0 +1,16 @@
+$ exit: 1
+
+--- stdout ---
+(empty)
+
+--- stderr ---
+Traceback (most recent call last):
+  ...
+yaml.scanner.ScannerError: while scanning a quoted scalar
+  in "<unicode string>", line 1, column 18:
+    text: ["日本語日本語", "abc]
+                     ^
+found unexpected end of stream
+  in "<unicode string>", line 2, column 1:
+
+    ^

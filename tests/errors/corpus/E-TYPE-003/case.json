@@ -1,0 +1,5 @@
+{
+  "id": "E-TYPE-003",
+  "title": "missing function argument",
+  "expect_exit": 1
+}

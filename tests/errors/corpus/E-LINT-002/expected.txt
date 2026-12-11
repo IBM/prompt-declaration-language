@@ -1,0 +1,20 @@
+$ exit: 1
+
+--- stdout ---
+ - ❌  prog.pdl
+Traceback (most recent call last):
+  ...
+yaml.parser.ParserError: while parsing a block collection
+  in "<unicode string>", line 2, column 3:
+      - "hello
+      ^
+expected <block end>, but found '<scalar>'
+  in "<unicode string>", line 3, column 6:
+      - "world"
+         ^
+----------------------------------------------------------------------------------------------------
+😮  Linting failed for 1 file(s):
+ - prog.pdl
+
+--- stderr ---
+⚠️  No PDL linter configuration file found or section usable in <WORKDIR>. Using default configuration.

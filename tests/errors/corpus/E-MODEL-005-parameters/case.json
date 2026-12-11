@@ -1,0 +1,8 @@
+{
+  "id": "E-MODEL-005-parameters",
+  "title": "model parameters: that is not a mapping",
+  "env": {
+    "PDL_TEST_MODEL": "connect_error"
+  },
+  "expect_exit": 1
+}

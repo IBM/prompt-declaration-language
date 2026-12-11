@@ -1,0 +1,13 @@
+{
+  "id": "E-CLI-003-not-a-mapping",
+  "title": "-d given a bare value rather than a mapping",
+  "argv": [
+    "--stream",
+    "none",
+    "-d",
+    "foo",
+    "prog.pdl"
+  ],
+  "expect_exit": 1,
+  "traceback_expected": true
+}

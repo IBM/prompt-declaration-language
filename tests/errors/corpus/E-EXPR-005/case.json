@@ -1,0 +1,5 @@
+{
+  "id": "E-EXPR-005",
+  "title": "error inside a called function has no call stack",
+  "expect_exit": 1
+}

@@ -1,0 +1,6 @@
+{
+  "id": "E-SCHEMA-010",
+  "title": "several schema faults report in unstable order",
+  "expect_exit": 1,
+  "unstable_order": true
+}

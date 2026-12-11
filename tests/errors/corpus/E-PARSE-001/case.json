@@ -1,0 +1,6 @@
+{
+  "id": "E-PARSE-001",
+  "title": "unterminated quoted scalar",
+  "expect_exit": 1,
+  "traceback_expected": true
+}

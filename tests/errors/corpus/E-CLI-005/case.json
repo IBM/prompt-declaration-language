@@ -1,0 +1,11 @@
+{
+  "id": "E-CLI-005",
+  "title": "python -m pdl.pdl exit code on failure",
+  "entry": "python-m-pdl",
+  "argv": [
+    "--stream",
+    "none",
+    "prog.pdl"
+  ],
+  "expect_exit": 0
+}

@@ -1,0 +1,13 @@
+$ exit: 1
+
+--- stdout ---
+(empty)
+
+--- stderr ---
+Traceback (most recent call last):
+  ...
+yaml.parser.ParserError: while parsing a flow node
+expected the node content, but found '<stream end>'
+  in "<unicode string>", line 1, column 5:
+    {a:
+        ^

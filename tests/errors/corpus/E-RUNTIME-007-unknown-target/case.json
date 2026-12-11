@@ -1,0 +1,5 @@
+{
+  "id": "E-RUNTIME-007-unknown-target",
+  "title": "contribute names a target that does not exist",
+  "expect_exit": 1
+}

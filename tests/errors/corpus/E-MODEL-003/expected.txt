@@ -1,0 +1,16 @@
+$ exit: 0
+
+--- stdout ---
+recovered
+
+--- stderr ---
+exception calling callback for <Future at 0xADDR state=finished raised PDLRuntimeError>
+Traceback (most recent call last):
+  ...
+httpx.ConnectError: [Errno 111] Connection refused
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  ...
+pdl.pdl_ast.PDLRuntimeError: model 'ollama/granite' encountered ConnectError('[Errno 111] Connection refused') trying to POST against http://localhost:11434/api/chat

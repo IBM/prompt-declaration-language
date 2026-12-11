@@ -1,0 +1,5 @@
+{
+  "id": "E-PARSER-004-unterminated-quote",
+  "title": "csv parser on a quoted field that is never closed",
+  "expect_exit": 0
+}

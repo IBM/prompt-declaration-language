@@ -1,0 +1,5 @@
+{
+  "id": "E-PARSE-003-merge-key",
+  "title": "merge keys and aliases are not repeated keys",
+  "expect_exit": 0
+}

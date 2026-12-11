@@ -1,0 +1,5 @@
+{
+  "id": "E-CODE-003",
+  "title": "shell command exits non-zero",
+  "expect_exit": 1
+}

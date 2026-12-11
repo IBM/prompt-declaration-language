@@ -1,0 +1,15 @@
+$ exit: 1
+
+--- stdout ---
+ - ❌  prog.pdl
+Traceback (most recent call last):
+  ...
+  File "<unknown>", line 1
+    x = = 1
+SyntaxError: invalid syntax
+----------------------------------------------------------------------------------------------------
+😮  Linting failed for 1 file(s):
+ - prog.pdl
+
+--- stderr ---
+⚠️  No PDL linter configuration file found or section usable in <WORKDIR>. Using default configuration.

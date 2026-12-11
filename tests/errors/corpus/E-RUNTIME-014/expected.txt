@@ -1,0 +1,9 @@
+$ exit: 1
+
+--- stdout ---
+(empty)
+
+--- stderr ---
+Traceback (most recent call last):
+  ...
+TypeError: unsupported operand type(s) for |: 'dict' and 'str'

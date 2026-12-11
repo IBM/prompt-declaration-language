@@ -1,0 +1,5 @@
+{
+  "id": "E-TYPE-002",
+  "title": "function argument type mismatch",
+  "expect_exit": 1
+}

@@ -1,0 +1,5 @@
+{
+  "id": "E-PARSER-001",
+  "title": "json parser on non-JSON (issue #387)",
+  "expect_exit": 1
+}

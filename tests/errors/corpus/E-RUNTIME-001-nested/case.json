@@ -1,0 +1,6 @@
+{
+  "id": "E-RUNTIME-001-nested",
+  "title": "include inside an included file names a missing file",
+  "expect_exit": 1,
+  "traceback_expected": true
+}

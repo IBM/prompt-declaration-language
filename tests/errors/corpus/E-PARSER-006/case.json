@@ -1,0 +1,5 @@
+{
+  "id": "E-PARSER-006",
+  "title": "regex parser spec naming a group the pattern does not define",
+  "expect_exit": 1
+}

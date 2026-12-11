@@ -1,0 +1,9 @@
+{
+  "id": "E-MODEL-003",
+  "title": "handled model failure still prints a traceback",
+  "env": {
+    "PDL_TEST_MODEL": "connect_error"
+  },
+  "expect_exit": 0,
+  "traceback_expected": true
+}

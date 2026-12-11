@@ -1,0 +1,9 @@
+{
+  "id": "E-MODEL-002",
+  "title": "model endpoint unreachable",
+  "env": {
+    "PDL_TEST_MODEL": "connect_error"
+  },
+  "expect_exit": 1,
+  "traceback_expected": true
+}

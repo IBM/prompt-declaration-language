@@ -1,0 +1,6 @@
+{
+  "id": "E-RUNTIME-013",
+  "title": "maxIterations that is not an integer",
+  "expect_exit": 1,
+  "traceback_expected": true
+}

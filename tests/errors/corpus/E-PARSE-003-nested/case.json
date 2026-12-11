@@ -1,0 +1,5 @@
+{
+  "id": "E-PARSE-003-nested",
+  "title": "duplicate mapping key inside a block",
+  "expect_exit": 1
+}

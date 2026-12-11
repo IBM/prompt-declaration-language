@@ -1,0 +1,9 @@
+$ exit: 1
+
+--- stdout ---
+hi
+
+--- stderr ---
+prog.pdl:1:1 - Python Code error: Traceback (most recent call last):
+  ...
+AttributeError: 'types.SimpleNamespace' object has no attribute 'result'

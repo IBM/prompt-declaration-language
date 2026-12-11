@@ -1,0 +1,13 @@
+{
+  "id": "E-CLI-004",
+  "title": "malformed pdl_model_default_parameters",
+  "argv": [
+    "--stream",
+    "none",
+    "-d",
+    "{pdl_model_default_parameters: [{\"*\": 3}]}",
+    "prog.pdl"
+  ],
+  "expect_exit": 1,
+  "traceback_expected": true
+}

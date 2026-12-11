@@ -1,0 +1,10 @@
+$ exit: 1
+
+--- stdout ---
+(empty)
+
+--- stderr ---
+prog.pdl:3:5 - Missing required field: model
+  in text[1]
+prog.pdl:3:5 - Field not allowed: modle
+  in text[1].modle

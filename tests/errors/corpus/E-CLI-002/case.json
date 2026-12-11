@@ -1,0 +1,11 @@
+{
+  "id": "E-CLI-002",
+  "title": "PDL path is a directory",
+  "argv": [
+    "--stream",
+    "none",
+    "sub"
+  ],
+  "expect_exit": 1,
+  "traceback_expected": true
+}

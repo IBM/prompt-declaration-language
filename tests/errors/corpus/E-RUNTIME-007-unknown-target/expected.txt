@@ -1,0 +1,8 @@
+$ exit: 1
+
+--- stdout ---
+(empty)
+
+--- stderr ---
+prog.pdl:2:14 - Error during the evaluation of ${ stdoutt }: 'stdoutt' is undefined
+  in contribute[0]

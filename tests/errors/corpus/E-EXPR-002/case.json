@@ -1,0 +1,5 @@
+{
+  "id": "E-EXPR-002",
+  "title": "Jinja syntax error",
+  "expect_exit": 1
+}
