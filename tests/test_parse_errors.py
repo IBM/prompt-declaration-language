@@ -23,8 +23,8 @@ from pathlib import Path
 import pytest
 import yaml
 
-from pdl.pdl import _load_initial_scope, exec_file, main
-from pdl.pdl_ast import PDLException, PDLScopeError
+from pdl.pdl import _load_initial_scope, exec_dict, exec_file, main
+from pdl.pdl_ast import PDLException, PDLRuntimeError, PDLScopeError
 from pdl.pdl_parser import (
     PDLFileNotFoundError,
     PDLIsADirectoryError,
@@ -587,3 +587,28 @@ def test_an_included_file_that_does_not_exist_still_raises_file_not_found(
     with pytest.raises(FileNotFoundError) as caught:
         exec_file(program)
     assert not isinstance(caught.value, PDLParseError)
+
+
+@pytest.mark.parametrize(
+    "code,nested",
+    [
+        (
+            'text:\n- "hello\n- world\n',
+            "not valid YAML: a quoted string is never closed",
+        ),
+        ("text:\n- model: m\n  parameterss: {}\n", "Field not allowed: parameterss"),
+    ],
+)
+def test_a_lang_pdl_block_quotes_the_generated_programs_diagnostic(code, nested):
+    """The nested parse error is shown as text under a header, never as a repr."""
+    program = {"text": [{"lang": "pdl", "code": code}]}
+    with pytest.raises(PDLRuntimeError) as caught:
+        exec_dict(program)
+    message = caught.value.message
+    assert message.startswith(
+        "the code of this `lang: pdl` block is not a valid PDL program\n"
+    )
+    assert "\n<program:text[0].code>:" in message
+    assert nested in message
+    assert "PDLParseError(" not in message and "PDLYamlError(" not in message
+    assert "\\n" not in message

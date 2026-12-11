@@ -141,6 +141,7 @@ from .pdl_context import (
     deserialize,
     ensure_context,
 )
+from .pdl_diagnostics import wrap
 from .pdl_interpreter_state import InterpreterState, ScopeType
 from .pdl_lazy import PdlConst, PdlDict, PdlLazy, PdlList, lazy_apply
 from .pdl_llms import LitellmModel
@@ -2605,6 +2606,32 @@ def process_call_code(
                 )
             except KeyboardInterrupt as exc:
                 raise exc from exc
+            except PDLParseError as exc:
+                # The generated program's own diagnostic already carries its
+                # location, excerpt and advice; it is quoted as text under a
+                # header that says which block produced it, never as a repr.
+                message = "\n".join(
+                    [
+                        "the code of this `lang: pdl` block is not a valid PDL "
+                        "program",
+                        "",
+                        *wrap(
+                            "the block's code is parsed as a program of its own. "
+                            "In the error below, line numbers count lines of "
+                            "that code, not of the file that contains the block.",
+                            "  note: ",
+                            " " * 8,
+                        ),
+                        "",
+                        exc.text,
+                    ]
+                )
+                raise PDLRuntimeError(
+                    message,
+                    loc=loc,
+                    trace=block.model_copy(update={"code": code_s}),
+                    source_exception=exc,
+                ) from exc
             except Exception as exc:
                 raise PDLRuntimeError(
                     f"PDL Code error: {repr(exc)}",
