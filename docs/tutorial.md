@@ -1555,3 +1555,26 @@ Output:
 Several lines of text, with some "quotes" of various 'types'. Escapes (like \n) don't do anything.
 Newlines can be added by leaving a blank line. Additional leading whitespace is ignored.
 ```
+
+## Repeated Keys
+
+A YAML mapping gives each key one value. Most YAML readers accept a key written more than once and silently keep the last value, so a program like this one would quietly lose its first definition of `greeting`:
+
+```yaml
+defs:
+  greeting: Hello
+  name: World
+  greeting: Bye
+text: ${ greeting } ${ name }
+```
+
+PDL rejects the program instead, and points at both occurrences:
+
+```
+greeting.pdl:4:3 - The key `greeting` is written twice in the same mapping
+  in defs.greeting
+greeting.pdl:2:3 - `greeting` is first written here
+A YAML mapping gives each key one value. Most YAML readers accept a key written more than once and silently keep the last value, discarding the ones before it; PDL rejects the program instead of choosing between them for you. Remove one of them.
+```
+
+The rule applies to the program itself, including files brought in with `include` or `import` and the code of `lang: pdl` blocks. It does not apply to YAML read as data, for example by `parser: yaml`. YAML merge keys (`<<: *anchor`) are not affected: a mapping may use several of them, and may override a merged key explicitly.
