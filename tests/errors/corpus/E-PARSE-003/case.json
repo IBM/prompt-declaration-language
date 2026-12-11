@@ -1,0 +1,5 @@
+{
+  "id": "E-PARSE-003",
+  "title": "duplicate mapping key",
+  "expect_exit": 1
+}

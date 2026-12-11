@@ -1,0 +1,10 @@
+{
+  "id": "E-EXPR-001-streaming",
+  "title": "runtime error after streamed output",
+  "argv": [
+    "--stream",
+    "result",
+    "prog.pdl"
+  ],
+  "expect_exit": 1
+}

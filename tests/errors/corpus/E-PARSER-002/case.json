@@ -1,0 +1,5 @@
+{
+  "id": "E-PARSER-002",
+  "title": "jsonl parser on non-JSONL text",
+  "expect_exit": 1
+}

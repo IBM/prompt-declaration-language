@@ -1,0 +1,5 @@
+{
+  "id": "E-RUNTIME-003-duplicate-key",
+  "title": "include: prefixes a duplicate-key error with \"invalid yaml\"",
+  "expect_exit": 1
+}

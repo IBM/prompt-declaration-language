@@ -1,0 +1,9 @@
+{
+  "id": "E-MODEL-001",
+  "title": "unrecognised model provider",
+  "env": {
+    "PDL_TEST_MODEL": "bad_request"
+  },
+  "expect_exit": 1,
+  "traceback_expected": true
+}

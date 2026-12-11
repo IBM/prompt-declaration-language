@@ -1,0 +1,6 @@
+{
+  "id": "E-SCHEMA-009-items-crash",
+  "title": "a fixed-length list of the wrong length",
+  "expect_exit": 1,
+  "traceback_expected": true
+}

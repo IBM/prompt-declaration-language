@@ -1,0 +1,5 @@
+{
+  "id": "E-TYPE-006",
+  "title": "deprecated type syntax warning on a SUCCESSFUL run",
+  "expect_exit": 0
+}

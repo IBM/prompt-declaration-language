@@ -1,0 +1,11 @@
+$ exit: 1
+
+--- stdout ---
+(empty)
+
+--- stderr ---
+prog.pdl:8:3 - Python Code error: Traceback (most recent call last):
+  ...
+  File "<code-block>", line 3, in <module>
+  File "<code-block>", line 2, in embed
+ZeroDivisionError: division by zero

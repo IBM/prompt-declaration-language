@@ -1,0 +1,5 @@
+{
+  "id": "E-RUNTIME-007",
+  "title": "contribute entry is a dict of the wrong size",
+  "expect_exit": 1
+}

@@ -1,0 +1,5 @@
+{
+  "id": "E-TYPE-001",
+  "title": "block result violates its spec",
+  "expect_exit": 1
+}

@@ -1,0 +1,13 @@
+{
+  "id": "E-CLI-003",
+  "title": "malformed inline YAML passed to -d",
+  "argv": [
+    "--stream",
+    "none",
+    "-d",
+    "{a: ",
+    "prog.pdl"
+  ],
+  "expect_exit": 1,
+  "traceback_expected": true
+}

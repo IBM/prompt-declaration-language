@@ -1,0 +1,6 @@
+{
+  "id": "E-CODE-006",
+  "title": "Exception raised inside a function another `code:` block defined",
+  "expect_exit": 1,
+  "traceback_expected": true
+}

@@ -1,0 +1,6 @@
+{
+  "id": "E-PARSE-002",
+  "title": "tab used for indentation",
+  "expect_exit": 1,
+  "traceback_expected": true
+}

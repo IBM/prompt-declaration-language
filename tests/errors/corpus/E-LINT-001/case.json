@@ -1,0 +1,9 @@
+{
+  "id": "E-LINT-001",
+  "title": "pdl-lint reports a schema error as a list repr",
+  "entry": "pdl-lint",
+  "argv": [
+    "prog.pdl"
+  ],
+  "expect_exit": 1
+}

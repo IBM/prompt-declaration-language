@@ -1,0 +1,5 @@
+{
+  "id": "E-PARSER-003",
+  "title": "yaml parser on ill-formed YAML",
+  "expect_exit": 1
+}

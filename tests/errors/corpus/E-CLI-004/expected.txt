@@ -1,0 +1,9 @@
+$ exit: 1
+
+--- stdout ---
+(empty)
+
+--- stderr ---
+Traceback (most recent call last):
+  ...
+ValueError: invalid defaults 3 for model matcher *

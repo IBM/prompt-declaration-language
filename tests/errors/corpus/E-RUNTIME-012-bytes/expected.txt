@@ -1,0 +1,7 @@
+$ exit: 0
+
+--- stdout ---
+104105
+
+--- stderr ---
+(empty)

@@ -1,0 +1,5 @@
+{
+  "id": "E-SCHEMA-009",
+  "title": "a scalar where the schema wants a list",
+  "expect_exit": 1
+}

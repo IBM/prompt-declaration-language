@@ -1,0 +1,5 @@
+{
+  "id": "E-EXPR-006",
+  "title": "comment lines before the error",
+  "expect_exit": 1
+}

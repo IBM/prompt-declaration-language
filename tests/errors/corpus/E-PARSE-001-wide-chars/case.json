@@ -1,0 +1,6 @@
+{
+  "id": "E-PARSE-001-wide-chars",
+  "title": "caret after East Asian wide characters",
+  "expect_exit": 1,
+  "traceback_expected": true
+}

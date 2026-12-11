@@ -1,0 +1,5 @@
+{
+  "id": "E-SCHEMA-008-tagged-union",
+  "title": "a join: whose as: selects the branch",
+  "expect_exit": 1
+}

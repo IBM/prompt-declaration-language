@@ -1,0 +1,30 @@
+$ exit: 1
+
+--- stdout ---
+(empty)
+
+--- stderr ---
+Traceback (most recent call last):
+  ...
+pydantic_core._pydantic_core.ValidationError: 5 validation errors for Program
+text.retry.nullable[int]
+  Input should be a valid integer [type=int_type, input_value={'jitter': [1, 2, 3]}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.14/v/int_type
+text.retry.RetryConfiguration.jitter.LocalizedExpression[T]
+  Input should be a valid dictionary or instance of LocalizedExpression[T] [type=model_type, input_value=[1, 2, 3], input_type=list]
+    For further information visit https://errors.pydantic.dev/2.14/v/model_type
+text.retry.RetryConfiguration.jitter.float
+  Input should be a valid number [type=float_type, input_value=[1, 2, 3], input_type=list]
+    For further information visit https://errors.pydantic.dev/2.14/v/float_type
+text.retry.RetryConfiguration.jitter.tuple[float, float]
+  Tuple should have at most 2 items after validation, not 3 [type=too_long, input_value=[1, 2, 3], input_type=list]
+    For further information visit https://errors.pydantic.dev/2.14/v/too_long
+text.retry.RetryConfiguration.jitter.str
+  Input should be a valid string [type=string_type, input_value=[1, 2, 3], input_type=list]
+    For further information visit https://errors.pydantic.dev/2.14/v/string_type
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  ...
+KeyError: 'items'

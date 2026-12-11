@@ -1,0 +1,5 @@
+{
+  "id": "E-PARSER-004-after-quote",
+  "title": "text after a quoted field's closing quote is silently tolerated",
+  "expect_exit": 0
+}

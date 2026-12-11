@@ -1,0 +1,16 @@
+$ exit: 1
+
+--- stdout ---
+(empty)
+
+--- stderr ---
+Traceback (most recent call last):
+  ...
+yaml.parser.ParserError: while parsing a block collection
+  in "<unicode string>", line 2, column 3:
+      - "hello
+      ^
+expected <block end>, but found '<scalar>'
+  in "<unicode string>", line 3, column 6:
+      - "world"
+         ^

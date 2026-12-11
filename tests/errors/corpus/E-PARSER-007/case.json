@@ -1,0 +1,6 @@
+{
+  "id": "E-PARSER-007",
+  "title": "parser with a pdl: sub-program is not implemented",
+  "expect_exit": 1,
+  "traceback_expected": true
+}

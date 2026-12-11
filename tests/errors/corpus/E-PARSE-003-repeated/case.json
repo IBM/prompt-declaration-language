@@ -1,0 +1,5 @@
+{
+  "id": "E-PARSE-003-repeated",
+  "title": "one key three times, a second key twice, and a third repeat nested",
+  "expect_exit": 1
+}

@@ -1,0 +1,9 @@
+$ exit: 1
+
+--- stdout ---
+(empty)
+
+--- stderr ---
+Traceback (most recent call last):
+  ...
+IsADirectoryError: [Errno 21] Is a directory: 'sub'

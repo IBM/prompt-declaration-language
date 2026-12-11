@@ -1,0 +1,5 @@
+{
+  "id": "E-EXPR-001",
+  "title": "undefined variable in an expression",
+  "expect_exit": 1
+}

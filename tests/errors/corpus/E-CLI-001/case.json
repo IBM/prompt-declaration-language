@@ -1,0 +1,11 @@
+{
+  "id": "E-CLI-001",
+  "title": "PDL file does not exist",
+  "argv": [
+    "--stream",
+    "none",
+    "no_such_file.pdl"
+  ],
+  "expect_exit": 1,
+  "traceback_expected": true
+}

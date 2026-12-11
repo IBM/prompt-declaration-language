@@ -1,0 +1,15 @@
+$ exit: 0
+
+--- stdout ---
+ok on attempt 2
+
+--- stderr ---
+
+[0;31m[Retry 1/1] prog.pdl:1:1 - An error occurred in a PDL block. Error details: Traceback (most recent call last):
+  ...
+pdl.pdl_ast.PDLRuntimeError: Python Code error: Traceback (most recent call last):
+  ...
+  File "<code-block>", line 4, in <module>
+ValueError: transient failure
+
+[0m

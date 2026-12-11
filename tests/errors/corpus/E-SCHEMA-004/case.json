@@ -1,0 +1,5 @@
+{
+  "id": "E-SCHEMA-004",
+  "title": "scalar type mismatch",
+  "expect_exit": 1
+}

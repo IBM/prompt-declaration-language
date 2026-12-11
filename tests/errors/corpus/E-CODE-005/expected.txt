@@ -1,0 +1,8 @@
+$ exit: 1
+
+--- stdout ---
+(empty)
+
+--- stderr ---
+prog.pdl:3:3 - PDL Code error: ScannerError('while scanning a quoted scalar', <yaml.error.Mark object at 0xADDR>, 'found unexpected end of stream', <yaml.error.Mark object at 0xADDR>)
+  in text[0]

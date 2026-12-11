@@ -1,0 +1,6 @@
+{
+  "id": "E-CODE-001",
+  "title": "Python exception inside a code block",
+  "expect_exit": 1,
+  "traceback_expected": true
+}
