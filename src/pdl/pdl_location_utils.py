@@ -49,7 +49,7 @@ in the same process had parsed a string.
 
 So `""` stays the unknown location, is never registered, and never resolves;
 `<program>` is a real source with real marks. `get_loc_string` renders the first
-as `line N - ` and the second as `<program>:N - `. The angle brackets are what
+as `line N - ` and the second as `<program>:N:C - `. The angle brackets are what
 keep the name from being mistaken for a file; see `is_unnamed`.
 
 A source that a *running* program produced -- the `code:` of a `lang: pdl` block
@@ -121,14 +121,15 @@ def nested_source_name(loc: PdlLocationType) -> str:
       which is the bug this naming exists to fix, moved rather than removed.
     * **Readable.** It is printed wherever the nested program's locations are,
       and it is what a user has to act on. `text[0].code` is where to go and
-      look; a hash or a counter is unique and tells them nothing.
+      look; a hash or a counter is unique and tells them nothing. The spelling
+      is `join_path`'s, the same one a message's `  in <path>` line uses.
     * **Not mistakable for a file.** The angle brackets are `<program>`'s, and
       `is_unnamed` covers the whole family, so nothing invites the user to open
       a path that does not exist.
 
     `#` separates the containing source from the path within it, as in a URL
     fragment, and chains for deeper nesting. It cannot be `:`, which
-    `get_loc_string` uses to attach the line number.
+    `get_loc_string` uses to attach the line and column.
 
     What this does **not** make unique: one site whose text changes between runs
     -- a `lang: pdl` block inside a `for:` loop, whose `code:` interpolates the
@@ -392,16 +393,66 @@ def append(loc: PdlLocationType, seg: str) -> PdlLocationType:
 
 
 def get_loc_string(loc: PdlLocationType) -> str:
-    """`file:line - `, the prefix every location-carrying message is built from.
+    """`file:line:col - `, the prefix every location-carrying message is built from.
 
-    The line is the one `append` resolved from the YAML mark of the block the
-    path names. The location carries that mark's column too; it is not rendered
-    here.
+    The line and column are both from the one YAML mark `append` resolved for the
+    block the path names, so they always point at the same place: the start of
+    that block's key or sequence item. Where the construct is coarser than the
+    fault inside it -- a `code:` key whose failing statement is three lines down
+    -- the column is as coarse as the line beside it, no more and no less.
+
+    `0` means unknown on `PdlLocationType`, so an unknown column is left out
+    rather than printed as `:0`, a position no 1-based file has. A *known*
+    column is always printed.
 
     `line N - `, with no file, is reserved for a location with no source at all:
-    a program built as a dict, or a block reached before any file was known. A
-    program parsed from a string has a source and says so, as `<program>:N - `.
+    a program built as a dict, or a block reached before any file was known.
+    Those locations have no marks, so in practice they have no column either. A
+    program parsed from a string has a source and says so, as `<program>:N:C - `.
+
+    The block path is not part of the prefix: it goes on a line of its own, and a
+    prefix cannot put a line after the text it prefixes. `located_message`
+    builds the whole header and is what a message site should call.
     """
+    col = ":" + str(loc.col) if loc.col else ""
     if loc.file == "":
-        return "line " + str(loc.line) + " - "
-    return loc.file + ":" + str(loc.line) + " - "
+        return "line " + str(loc.line) + col + " - "
+    return loc.file + ":" + str(loc.line) + col + " - "
+
+
+def located_message(
+    loc: PdlLocationType, message: str, *, has_body: bool = True
+) -> str:
+    """A message under its location: the `file:line:col - ` prefix and an `in` line.
+
+        hello.pdl:4:7 - Missing required field: return
+          in defs.f
+
+    The path names the block the message is about, spelled the way PDL writes
+    paths (`join_path`). The line and column say where to look; the path says
+    which block that is, which a line number alone leaves the reader to work out
+    by counting indentation.
+
+    By default the `in` line goes after the *first* line of `message`, not after
+    all of it. A runtime message can carry a multi-line body -- the retry notice
+    includes a whole traceback, a type error lists one problem per line -- and
+    the path qualifies the header, so it belongs directly under it.
+
+    `has_body=False` is for a message that is one statement, even when it spans
+    lines: the schema messages quote the offending value with `str(data)`, and a
+    block scalar's newlines come with it. Splitting after the first line there
+    would put the `in` line in the middle of the quoted value, so it goes after
+    the whole message instead.
+
+    An empty path emits no `in` line. A message about the program as a whole has
+    path `[]`, and `  in ` with nothing after it would name no block at all.
+    """
+    if has_body:
+        head, newline, rest = message.partition("\n")
+    else:
+        head, newline, rest = message, "", ""
+    out = get_loc_string(loc) + head
+    path = join_path(loc.path)
+    if path:
+        out += "\n  in " + path
+    return out + newline + rest
