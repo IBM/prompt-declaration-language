@@ -74,7 +74,7 @@ fallback: "Error"
         _ = exec_str(prog_str)
     assert (
         str(exc.value.message)
-        == "Type errors during spec checking:\nline 4 - Error should be of type <class 'int'>"
+        == "Type errors during spec checking:\n<program>:4 - Error should be of type <class 'int'>"
     )
 
 

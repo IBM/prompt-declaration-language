@@ -1,107 +1,407 @@
-import re
+"""Source locations: YAML marks and a per-file source registry.
+
+* `load_with_marks` parses a PDL source through PyYAML's own composer and keeps
+  the `start_mark`/`end_mark` PyYAML already computes for every node. That is an
+  exact line **and** column for every mapping key and every sequence item, from
+  the parser that decides what those things are. It replaces a regex line scan
+  that split each line on `":"` and could not be right for a quoted key, a flow
+  collection, a block scalar or a comment.
+* The resulting map is per *file*, so it lives in a per-file `PdlSource` in the
+  `SourceRegistry`, not inside every location value. `PdlLocationType` carries
+  `(file, path, line, col)` and no table. A location that carried its own line
+  table could be built from one file's path and another file's table, and
+  `execute_call` did exactly that for every function body; with no table on the
+  location, that combination is no longer expressible.
+* `append` resolves the new path against that file's marks as it descends, so a
+  location knows its own line at the moment it is built, from the one file it
+  belongs to.
+* Every source needs a key, including the ones with no file name. A string
+  program is `<program>`; a program a running program produced is named for the
+  route to it, `<program:hello.pdl#text[0].code>` (`nested_source_name`).
+
+The registry is process-global because a location is a plain value that travels
+into traces and exceptions and must stay cheap to copy; the alternative is
+threading a parser handle through the ~40 functions that already thread `loc`.
+"""
+
+from __future__ import annotations
+
+import threading
+from dataclasses import dataclass
+from typing import Any, Iterator, Mapping, Sequence
+
+import yaml
 
 from .pdl_ast import PdlLocationType
 
+UNNAMED_SOURCE = "<program>"
+"""What a source parsed from a string with no file name is called.
+
+The registry needs a *key* for such a source, and the empty string cannot be
+it. The empty string already means "no source at all": it is
+`empty_block_location.file`, carried by every block of a program handed to
+`exec_dict`, and by every location built before a file is known. Registering an
+anonymous source under `""` makes those two meanings share an entry, and a
+program with no source then reports line numbers belonging to whatever string
+was parsed most recently. That was observed, not predicted: it turned
+`tests/test_errors.py` from `line 0 - ` into `line 8 - ` as soon as another test
+in the same process had parsed a string.
+
+So `""` stays the unknown location, is never registered, and never resolves;
+`<program>` is a real source with real marks. `get_loc_string` renders the first
+as `line N - ` and the second as `<program>:N - `. The angle brackets are what
+keep the name from being mistaken for a file; see `is_unnamed`.
+
+A source that a *running* program produced -- the `code:` of a `lang: pdl` block
+-- is not this. It gets a name of its own; see `nested_source_name`.
+"""
+
+NESTED_SOURCE_PREFIX = "<program:"
+NESTED_SOURCE_SUFFIX = ">"
+
+
+def is_unnamed(file: str) -> bool:
+    """True for a location with no file the user could open.
+
+    Three shapes qualify: `""` (no source at all), `<program>` (a string handed
+    to `exec_str`), and `<program:...>` (a program a running program produced).
+    The distinction that matters to a caller is not "does this have a name" but
+    "may I tell the user to go and edit this path", and for all three the answer
+    is no.
+    """
+    return file in ("", UNNAMED_SOURCE) or (
+        file.startswith(NESTED_SOURCE_PREFIX) and file.endswith(NESTED_SOURCE_SUFFIX)
+    )
+
+
+def join_path(path: Sequence[str]) -> str:
+    """Spell a block path the way PDL writes it: `text[0].code`, `defs.f.return`."""
+    out = ""
+    for segment in path:
+        if out and not segment.startswith("["):
+            out += "."
+        out += segment
+    return out
+
+
+def source_hint(file: str) -> str:
+    """The part of `file` that identifies it *inside* a nested source's name.
+
+    A real file name is its own hint. `<program>` has none -- there is only one
+    of it, and `<program:<program>#...>` would nest brackets to say nothing. An
+    already-nested name contributes its chain, so nesting composes left to right
+    instead of one bracket per level.
+    """
+    if file in ("", UNNAMED_SOURCE):
+        return ""
+    if file.startswith(NESTED_SOURCE_PREFIX) and file.endswith(NESTED_SOURCE_SUFFIX):
+        return file[len(NESTED_SOURCE_PREFIX) : -len(NESTED_SOURCE_SUFFIX)]
+    return file
+
+
+def nested_source_name(loc: PdlLocationType) -> str:
+    """The registry key for a source found at `loc` inside another source.
+
+    `loc` is the location of the *field holding the program text* -- the `code:`
+    of a `lang: pdl` block -- so the name reads as a route to it:
+
+        <program:hello.pdl#text[0].code>            a file's nested program
+        <program:text[0].code>                      a string program's
+        <program:hello.pdl#text[0].code#defs.f.code>    two levels down
+
+    Without a name of its own, a nested program is parsed as `<program>`, and if
+    the program that ran it was a string too, registering it evicts the
+    container: every location the container builds afterwards resolves against
+    the nested program's marks. Three properties, in the order they were argued
+    for:
+
+    * **Qualified by the containing file, not just the path.** Two different
+      `.pdl` files with a `lang: pdl` block at the same path run in one process
+      -- one importing the other, say -- would otherwise be handed the same key,
+      which is the bug this naming exists to fix, moved rather than removed.
+    * **Readable.** It is printed wherever the nested program's locations are,
+      and it is what a user has to act on. `text[0].code` is where to go and
+      look; a hash or a counter is unique and tells them nothing.
+    * **Not mistakable for a file.** The angle brackets are `<program>`'s, and
+      `is_unnamed` covers the whole family, so nothing invites the user to open
+      a path that does not exist.
+
+    `#` separates the containing source from the path within it, as in a URL
+    fragment, and chains for deeper nesting. It cannot be `:`, which
+    `get_loc_string` uses to attach the line number.
+
+    What this does **not** make unique: one site whose text changes between runs
+    -- a `lang: pdl` block inside a `for:` loop, whose `code:` interpolates the
+    loop variable -- keeps one name for every iteration. See
+    `SourceRegistry.register` for what the registry does about that.
+    """
+    hint = source_hint(loc.file)
+    inner = join_path(loc.path)
+    chain = f"{hint}#{inner}" if hint and inner else hint or inner
+    if not chain:
+        return UNNAMED_SOURCE
+    return f"{NESTED_SOURCE_PREFIX}{chain}{NESTED_SOURCE_SUFFIX}"
+
+
+@dataclass(frozen=True)
+class SourceMark:
+    """Where one node of a PDL source begins and ends. 1-based, like an editor.
+
+    `end_line`/`end_col` are PyYAML's `end_mark`, which for a block collection is
+    the start of the token *after* it rather than the last character of the
+    collection. Nothing reads an end position yet; it is recorded because
+    underlining a span of source needs it, and recomputing it later would mean
+    re-parsing.
+    """
+
+    line: int
+    col: int
+    end_line: int
+    end_col: int
+
+
+def _mark_of(node: yaml.nodes.Node) -> SourceMark:
+    return SourceMark(
+        line=node.start_mark.line + 1,
+        col=node.start_mark.column + 1,
+        end_line=node.end_mark.line + 1,
+        end_col=node.end_mark.column + 1,
+    )
+
+
+def path_key(path: Sequence[str]) -> str:
+    """The key a block path is recorded under: `str(list)`, as the old line map used."""
+    return str(list(path))
+
+
+def _walk(node: yaml.nodes.Node, path: list[str], out: dict[str, SourceMark]) -> None:
+    """Record every child of `node`; `node` itself was recorded by the caller.
+
+    A mapping entry is recorded at its **key**, not at its value: that is the
+    position a user points at when asked where `text:` is, it is what the regex
+    line map reported, and it is the only one of the two that exists for a field
+    whose value is missing. The key's mark is paired with the *value's* end, so
+    the span covers the whole entry.
+
+    Non-scalar keys (`? [a, b]: x`) are skipped rather than stringified. They are
+    legal YAML that PDL has no path syntax for, and inventing one would produce
+    a path no `append` call site can ever look up.
+    """
+    if isinstance(node, yaml.nodes.MappingNode):
+        for key_node, value_node in node.value:
+            if not isinstance(key_node, yaml.nodes.ScalarNode):
+                continue
+            child = path + [str(key_node.value)]
+            start = _mark_of(key_node)
+            end = _mark_of(value_node)
+            out[path_key(child)] = SourceMark(
+                line=start.line,
+                col=start.col,
+                end_line=end.end_line,
+                end_col=end.end_col,
+            )
+            _walk(value_node, child, out)
+    elif isinstance(node, yaml.nodes.SequenceNode):
+        for index, item_node in enumerate(node.value):
+            child = path + [f"[{index}]"]
+            out[path_key(child)] = _mark_of(item_node)
+            _walk(item_node, child, out)
+
+
+def load_with_marks(source: str) -> tuple[Any, dict[str, SourceMark]]:
+    """Parse a PDL source, returning the same data as `yaml.safe_load` plus marks.
+
+    Composing the node graph first and constructing from it is what
+    `yaml.safe_load` does internally; the only difference here is that the graph
+    is kept long enough to read the marks off it. Every `yaml.YAMLError`
+    `safe_load` raises is raised from the same places, with the same marks, so
+    the parser's error handling is unaffected.
+
+    An alias makes the same node reachable by more than one path. Both paths are
+    recorded and both point at the anchor's definition site, which is where the
+    text actually is.
+    """
+    loader = yaml.SafeLoader(source)
+    try:
+        node = loader.get_single_node()
+        if node is None:
+            return None, {}
+        marks = {path_key([]): _mark_of(node)}
+        _walk(node, [], marks)
+        return loader.construct_document(node), marks
+    finally:
+        loader.dispose()
+
+
+@dataclass(frozen=True)
+class PdlSource:
+    """One parsed PDL source: its text, and where each block path sits in it."""
+
+    file: str
+    text: str
+    marks: Mapping[str, SourceMark]
+    contested: bool = False
+    """Some *other* text was registered under this name earlier in the run.
+
+    Set by `SourceRegistry.register`, never cleared. It does not make the marks
+    below wrong -- they are this text's -- but it does mean a location built
+    before the change names a source whose text has moved underneath it, and
+    nothing recorded on a location says which of the two it meant. `text_of`
+    therefore stops answering for a contested name; see there.
+    """
+
+    def mark(self, path: Sequence[str]) -> SourceMark | None:
+        """The mark recorded for exactly this path, or None."""
+        return self.marks.get(path_key(path))
+
+
+class SourceRegistry:
+    """Parsed sources by file name, for the data that is per-file, not per-node.
+
+    Keyed by the same string that ends up in `PdlLocationType.file`, so a
+    location can always find its own source and can never be resolved against
+    another file's.
+
+    A key is *not* guaranteed to name one text for the length of a run, and the
+    registry is explicit about that rather than pretending otherwise. Two cases
+    remain after `nested_source_name` gave every nested program a key of its own:
+
+    * one nested site whose text changes between iterations -- a `lang: pdl`
+      block in a `for:` loop whose `code:` interpolates the loop variable;
+    * two threads each running `exec_str`, both of them `<program>`.
+
+    `register` detects the second registration of a *different* text and marks
+    the entry `contested`. Line and column are unaffected: they are resolved
+    when a location is built, against the marks in force at that moment, and are
+    frozen on the location from then on. What a contested key costs is the
+    *text*, which a renderer would read much later; see `text_of`.
+    """
+
+    def __init__(self) -> None:
+        self._sources: dict[str, PdlSource] = {}
+        self._lock = threading.Lock()
+
+    def register(
+        self, file: str, text: str, marks: Mapping[str, SourceMark]
+    ) -> PdlSource:
+        """Record a parsed source, or re-assert one already recorded.
+
+        Re-registering the identical text is a no-op that returns the existing
+        entry -- marks are a pure function of the text, so there is nothing to
+        update, and skipping the rebuild is what makes it cheap enough for
+        `parse_str` to call on every hit of its own cache. That call matters:
+        without it, a cached re-parse of text A would leave the registry holding
+        text B's marks, and every location built during that run of A would
+        resolve against them.
+        """
+        with self._lock:
+            existing = self._sources.get(file)
+            if existing is not None and existing.text == text:
+                return existing
+            source = PdlSource(
+                file=file,
+                text=text,
+                marks=dict(marks),
+                contested=existing is not None,
+            )
+            self._sources[file] = source
+            return source
+
+    def get(self, file: str) -> PdlSource | None:
+        with self._lock:
+            return self._sources.get(file)
+
+    def text_of(self, file: str) -> str | None:
+        """The source text of a file, for quoting it at render time.
+
+        `None` for a contested name, where the honest answer is that the
+        registry no longer knows which text a given location meant. An excerpt
+        drawn from the wrong text is not a smaller error than no excerpt: the
+        line number is right, the line quoted under it is some other program's,
+        and nothing on the page says so.
+
+        A renderer that captures the source text when its message is *built*,
+        rather than reading it back here later, is not affected by any of this,
+        and is the pattern to prefer.
+        """
+        source = self.get(file)
+        if source is None or source.contested:
+            return None
+        return source.text
+
+    def mark(self, file: str, path: Sequence[str]) -> SourceMark | None:
+        source = self.get(file)
+        return None if source is None else source.mark(path)
+
+    def clear(self) -> None:
+        with self._lock:
+            self._sources.clear()
+
+    def __iter__(self) -> Iterator[str]:
+        with self._lock:
+            return iter(list(self._sources))
+
+
+SOURCES = SourceRegistry()
+"""The process-wide registry. `parse_str` fills it; `append` reads it."""
+
+
+def register_source(file: str, text: str, marks: Mapping[str, SourceMark]) -> PdlSource:
+    return SOURCES.register(file, text, marks)
+
+
+def get_source(file: str) -> PdlSource | None:
+    return SOURCES.get(file)
+
+
+def source_text(file: str) -> str | None:
+    return SOURCES.text_of(file)
+
+
+def program_location(file: str, marks: Mapping[str, SourceMark]) -> PdlLocationType:
+    """The location of a whole program: its root node, path `[]`.
+
+    The root has a mark like any other node, which is why a top-level block no
+    longer reports line 0. The old `get_line` returned a literal `0` for the
+    empty path, and `tests/test_line_table.py` asserted it twice.
+    """
+    root = marks.get(path_key([]))
+    return PdlLocationType(
+        file=file,
+        path=[],
+        line=0 if root is None else root.line,
+        col=0 if root is None else root.col,
+    )
+
 
 def append(loc: PdlLocationType, seg: str) -> PdlLocationType:
-    return PdlLocationType(file=loc.file, path=loc.path + [seg], table=loc.table)
+    """Descend one segment, resolving the new position from `loc`'s own file.
 
-
-def normalize(indentation: list[int], is_array_item: list[bool]) -> list[int]:
-    ret = []
-    indentation_levels = sorted(set(indentation))
-    for (
-        indent
-    ) in (
-        indentation
-    ):  # normalize indentations, so that there is only 1 space per indentation
-        ret.append(indentation_levels.index(indent))
-    for index, indent in enumerate(ret):  # adjust for array items
-        if is_array_item[index]:
-            ret[index] = ret[index] + 1
-    return ret
-
-
-def get_paths(
-    fields: list[str], indentation: list[int], is_array_item: list[bool]
-) -> dict[str, int]:
-    ret = {}
-    indent = 0
-    path = {indent: ["root"]}
-    array_index = {indent: -1}
-
-    for line, field in enumerate(fields):
-        new_indent = indentation[line]
-        is_array = is_array_item[line]
-        if new_indent not in path:
-            path[new_indent] = path[indent].copy() + ["___start___"]
-        if new_indent not in array_index:
-            array_index[new_indent] = -1
-
-        if new_indent < indent:  # Need to reset
-            path = dict(  # pylint: disable=consider-using-dict-comprehension
-                [(key, value) for key, value in path.items() if key <= new_indent]
-            )
-            array_index = dict(  # pylint: disable=consider-using-dict-comprehension
-                [
-                    (key, value)
-                    for key, value in array_index.items()
-                    if key <= new_indent
-                ]
-            )
-
-        indent = new_indent
-
-        if field != "" and not is_array:
-            path[indent].pop()
-            path[indent].append(field)
-            ret[str(path[indent])] = line + 1
-
-        elif is_array:
-            path[indent].pop()
-            if path[indent][-1].startswith("["):
-                path[indent].pop()
-            array_index[indent] += 1
-            path[indent].append("[" + str(array_index[indent]) + "]")
-            ret[str(path[indent])] = line + 1
-            if field != "":
-                path[indent].append(field)
-                ret[str(path[indent])] = line + 1
-    return ret
-
-
-def get_line_map(prog: str) -> dict[str, int]:
-    indentation = []
-    fields = []
-    is_array_item = []
-    for line in prog.split("\n"):  # line numbers are off by one
-        fields.append(
-            line.strip().split(":")[0].replace("-", "").strip()
-            if line.find(":") != -1
-            else ""
-        )
-        indentation.append(len(re.findall("^ *", line)[0]))
-        is_array_item.append(
-            line.strip().startswith("-") if line.find("-") != -1 else False
-        )
-
-    indentation = normalize(indentation, is_array_item)
-
-    paths = get_paths(fields, indentation, is_array_item)
-    return paths
+    An exact mark or nothing. On a miss the parent's line and column are carried
+    down unchanged, which is the answer the old line map's ancestor walk gave,
+    reached here without a second lookup because the parent's position was
+    resolved the same way when it was built. With real marks a miss means the
+    path does not exist in the source at all -- a synthetic segment, or a block
+    built at runtime -- and the enclosing block's position is the honest answer.
+    """
+    path = loc.path + [seg]
+    mark = SOURCES.mark(loc.file, path)
+    if mark is None:
+        return PdlLocationType(file=loc.file, path=path, line=loc.line, col=loc.col)
+    return PdlLocationType(file=loc.file, path=path, line=mark.line, col=mark.col)
 
 
 def get_loc_string(loc: PdlLocationType) -> str:
+    """`file:line - `, the prefix every location-carrying message is built from.
+
+    The line is the one `append` resolved from the YAML mark of the block the
+    path names. The location carries that mark's column too; it is not rendered
+    here.
+
+    `line N - `, with no file, is reserved for a location with no source at all:
+    a program built as a dict, or a block reached before any file was known. A
+    program parsed from a string has a source and says so, as `<program>:N - `.
+    """
     if loc.file == "":
-        msg = "line " + str(get_line(loc.table, loc.path)) + " - "
-    else:
-        msg = loc.file + ":" + str(get_line(loc.table, loc.path)) + " - "
-    return msg
-
-
-def get_line(table: dict[str, int], p: list[str]) -> int:
-    if len(p) == 0:
-        return 0
-    if str(p) in table:
-        return table[str(p)]
-    return get_line(table, p[:-1])
+        return "line " + str(loc.line) + " - "
+    return loc.file + ":" + str(loc.line) + " - "

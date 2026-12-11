@@ -16,8 +16,8 @@ line = {
     "file": "tests/data/line/hello.pdl",
     "errors": [
         "",
-        "tests/data/line/hello.pdl:0 - Missing required field: return",
-        "tests/data/line/hello.pdl:0 - Missing required field: function",
+        "tests/data/line/hello.pdl:1 - Missing required field: return",
+        "tests/data/line/hello.pdl:1 - Missing required field: function",
         "tests/data/line/hello.pdl:2 - Field not allowed: texts",
     ],
 }
@@ -395,8 +395,8 @@ line31 = {
     "file": "tests/data/line/hello31.pdl",
     "errors": [
         "",
-        "tests/data/line/hello31.pdl:0 - Missing required field: function",
-        "tests/data/line/hello31.pdl:0 - Missing required field: return",
+        "tests/data/line/hello31.pdl:1 - Missing required field: function",
+        "tests/data/line/hello31.pdl:1 - Missing required field: return",
         "tests/data/line/hello31.pdl:9 - Field not allowed: show_result",
     ],
 }
