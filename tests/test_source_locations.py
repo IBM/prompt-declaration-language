@@ -1,12 +1,13 @@
 """The location model: YAML marks, the source registry, and `append`.
 
 `tests/test_line_table.py` covers the same machinery from the outside, by
-asserting the `file:line - message` a user sees. This file covers it from the
-inside, and each case here is a shape the regex line map it replaced could not
-get right. Where that is the point of the case, the old answer is in the
-docstring, measured against `get_line_map` on `main` rather than recalled.
+asserting the `file:line:col - message` a user sees. This file covers it from
+the inside, and each case here is a shape the regex line map it replaced could
+not get right. Where that is the point of the case, the old answer is in the
+docstring, measured against the old `get_line_map` rather than recalled.
 """
 
+import pytest
 import yaml
 
 from pdl.pdl import exec_file, exec_str
@@ -20,12 +21,13 @@ from pdl.pdl_location_utils import (
     get_source,
     is_unnamed,
     load_with_marks,
+    located_message,
     nested_source_name,
     program_location,
     register_source,
     source_text,
 )
-from pdl.pdl_parser import parse_str
+from pdl.pdl_parser import PDLParseError, parse_str
 
 
 def marks_of(source: str) -> dict[str, tuple[int, int]]:
@@ -158,13 +160,52 @@ def test_a_program_parsed_from_a_string_is_named_and_located():
     assert loc.file == UNNAMED_SOURCE
     text = append(loc, "text")
     item = append(text, "[1]")
-    assert get_loc_string(text) == "<program>:1 - "
-    assert get_loc_string(item) == "<program>:3 - "
-    # The column comes off the same mark as the line and is carried on the
-    # location, though not rendered: `1` is the `text:` key, `5` is the start
-    # of the list item's own value, past the `- `.
+    # The column comes off the same mark as the line: `1` is the `text:` key,
+    # `5` is the start of the list item's own value, past the `- `.
+    assert get_loc_string(text) == "<program>:1:1 - "
+    assert get_loc_string(item) == "<program>:3:5 - "
     assert (text.line, text.col) == (1, 1)
     assert (item.line, item.col) == (3, 5)
+
+
+def test_a_message_is_headed_by_its_location_and_block_path():
+    _, loc = parse_str("text:\n  - a\n  - ${ nope }\n")
+    item = append(append(loc, "text"), "[1]")
+    assert located_message(item, "boom") == "<program>:3:5 - boom\n  in text[1]"
+
+
+def test_the_path_line_sits_under_the_header_not_under_the_body():
+    """A runtime message's first line is its header; the rest is evidence."""
+    _, loc = parse_str("text:\n  - a\n  - ${ nope }\n")
+    item = append(append(loc, "text"), "[1]")
+    assert located_message(item, "Type errors:\nfirst\nsecond") == (
+        "<program>:3:5 - Type errors:\n  in text[1]\nfirst\nsecond"
+    )
+
+
+def test_a_one_statement_message_keeps_its_quoted_value_whole():
+    """A schema message quotes `str(data)`, and a block scalar brings newlines.
+
+    Splitting after the first line would put `  in contribute` between `first`
+    and `second`, inside the value being quoted.
+    """
+    with pytest.raises(PDLParseError) as exc:
+        parse_str("text: hi\ncontribute: |\n  first\n  second\n")
+    assert exc.value.message == [
+        "<program>:2:1 - first\nsecond\n should be a list\n  in contribute"
+    ]
+
+
+def test_the_whole_program_has_no_path_line():
+    """`  in ` with nothing after it would name a block that does not exist."""
+    _, loc = parse_str("text: hi\n")
+    assert located_message(loc, "boom") == "<program>:1:1 - boom"
+
+
+def test_an_unknown_column_is_left_out_but_the_path_is_not():
+    """A program built as a dict has no marks, so the path is all there is."""
+    loc = append(append(empty_block_location, "text"), "[1]")
+    assert located_message(loc, "boom") == "line 0 - boom\n  in text[1]"
 
 
 def test_the_registry_answers_with_the_source_text():
@@ -288,8 +329,7 @@ def test_a_nested_program_does_not_evict_the_program_that_ran_it():
     """
     loc = failure_of(NESTED_PROGRAM).loc
     assert loc is not None
-    assert get_loc_string(loc) == "<program>:7 - "
-    assert loc.col == 3
+    assert get_loc_string(loc) == "<program>:7:3 - "
 
 
 def test_the_registry_keeps_both_the_container_and_what_it_ran():

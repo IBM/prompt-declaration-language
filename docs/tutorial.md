@@ -1086,8 +1086,10 @@ If we disable structured decoding by setting the field `structuredDecoding` to f
 
 ```
 {'name': 'John', 'age': 'twentyfive'}
-examples/tutorial/type_error.pdl:24 - Type errors during spec checking:
-examples/tutorial/type_error.pdl:24 - twentyfive should be of type <class 'int'>
+examples/tutorial/type_error.pdl:24:5 - Type errors during spec checking:
+  in text[0].spec
+examples/tutorial/type_error.pdl:24:26 - twentyfive should be of type <class 'int'>
+  in text[0].spec.age
 ```
 
 

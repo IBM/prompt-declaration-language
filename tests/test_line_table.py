@@ -16,9 +16,10 @@ line = {
     "file": "tests/data/line/hello.pdl",
     "errors": [
         "",
-        "tests/data/line/hello.pdl:1 - Missing required field: return",
-        "tests/data/line/hello.pdl:1 - Missing required field: function",
-        "tests/data/line/hello.pdl:2 - Field not allowed: texts",
+        "tests/data/line/hello.pdl:1:1 - Missing required field: return",
+        "tests/data/line/hello.pdl:1:1 - Missing required field: function",
+        "tests/data/line/hello.pdl:2:1 - Field not allowed: texts",
+        "  in texts",
     ],
 }
 
@@ -31,7 +32,8 @@ line1 = {
     "file": "tests/data/line/hello1.pdl",
     "errors": [
         "",
-        "tests/data/line/hello1.pdl:7 - Field not allowed: num_iterations",
+        "tests/data/line/hello1.pdl:7:7 - Field not allowed: num_iterations",
+        "  in text[2].num_iterations",
     ],
 }
 
@@ -44,8 +46,9 @@ line3 = {
     "file": "tests/data/line/hello3.pdl",
     "errors": [
         "",
-        "tests/data/line/hello3.pdl:7 - Type errors during spec checking:",
-        "tests/data/line/hello3.pdl:7 -  World! should be of type <class 'int'>",
+        "tests/data/line/hello3.pdl:7:3 - Type errors during spec checking:",
+        "  in text[1].spec",
+        "tests/data/line/hello3.pdl:7:3 -  World! should be of type <class 'int'>",
     ],
 }
 
@@ -58,8 +61,10 @@ line4 = {
     "file": "tests/data/line/hello4.pdl",
     "errors": [
         "",
-        "tests/data/line/hello4.pdl:5 - Missing required field: repeat",
-        "tests/data/line/hello4.pdl:5 - Field not allowed: repeats",
+        "tests/data/line/hello4.pdl:5:7 - Missing required field: repeat",
+        "  in text[2]",
+        "tests/data/line/hello4.pdl:5:7 - Field not allowed: repeats",
+        "  in text[2].repeats",
     ],
 }
 
@@ -72,7 +77,8 @@ line7 = {
     "file": "tests/data/line/hello7.pdl",
     "errors": [
         "",
-        "tests/data/line/hello7.pdl:4 - Field not allowed: lans",
+        "tests/data/line/hello7.pdl:4:3 - Field not allowed: lans",
+        "  in text[1].lans",
     ],
 }
 
@@ -85,8 +91,10 @@ line8 = {
     "file": "tests/data/line/hello8.pdl",
     "errors": [
         "",
-        "tests/data/line/hello8.pdl:4 - Missing required field: code",
-        "tests/data/line/hello8.pdl:5 - Field not allowed: codea",
+        "tests/data/line/hello8.pdl:4:3 - Missing required field: code",
+        "  in text[1]",
+        "tests/data/line/hello8.pdl:5:3 - Field not allowed: codea",
+        "  in text[1].codea",
     ],
 }
 
@@ -99,8 +107,9 @@ line9 = {
     "file": "tests/data/line/hello9.pdl",
     "errors": [
         "",
-        "tests/data/line/hello9.pdl:4 - Type errors during spec checking:",
-        "tests/data/line/hello9.pdl:4 - hello should be of type <class 'int'>",
+        "tests/data/line/hello9.pdl:4:3 - Type errors during spec checking:",
+        "  in text[0].spec",
+        "tests/data/line/hello9.pdl:4:3 - hello should be of type <class 'int'>",
     ],
 }
 
@@ -113,7 +122,8 @@ line10 = {
     "file": "tests/data/line/hello10.pdl",
     "errors": [
         "",
-        "tests/data/line/hello10.pdl:7 - QUESTION should be an object",
+        "tests/data/line/hello10.pdl:7:3 - QUESTION should be an object",
+        "  in text[1].defs",
     ],
 }
 
@@ -126,7 +136,8 @@ line11 = {
     "file": "tests/data/line/hello11.pdl",
     "errors": [
         "",
-        "tests/data/line/hello11.pdl:7 - Field not allowed: defss",
+        "tests/data/line/hello11.pdl:7:3 - Field not allowed: defss",
+        "  in text[1].defss",
     ],
 }
 
@@ -139,8 +150,9 @@ line12 = {
     "file": "tests/data/line/hello12.pdl",
     "errors": [
         "",
-        "tests/data/line/hello12.pdl:11 - Type errors during spec checking:",
-        "tests/data/line/hello12.pdl:11 - How are you? should be of type <class 'bool'>",
+        "tests/data/line/hello12.pdl:11:3 - Type errors during spec checking:",
+        "  in text[2].spec",
+        "tests/data/line/hello12.pdl:11:3 - How are you? should be of type <class 'bool'>",
     ],
 }
 
@@ -153,8 +165,9 @@ line13 = {
     "file": "tests/data/line/hello13.pdl",
     "errors": [
         "",
-        "tests/data/line/hello13.pdl:12 - Type errors during spec checking:",
-        "tests/data/line/hello13.pdl:12 - 1 should be of type <class 'str'>",
+        "tests/data/line/hello13.pdl:12:7 - Type errors during spec checking:",
+        "  in text[2].repeat.text[0].spec",
+        "tests/data/line/hello13.pdl:12:7 - 1 should be of type <class 'str'>",
     ],
 }
 
@@ -167,8 +180,9 @@ line14 = {
     "file": "tests/data/line/hello14.pdl",
     "errors": [
         "",
-        "tests/data/line/hello14.pdl:16 - Type errors in result of the function translate:",
-        "tests/data/line/hello14.pdl:16 - Bonjour le monde! should be of type <class 'int'>",
+        "tests/data/line/hello14.pdl:16:3 - Type errors in result of the function translate:",
+        "  in text[2].return",
+        "tests/data/line/hello14.pdl:16:3 - Bonjour le monde! should be of type <class 'int'>",
     ],
 }
 
@@ -181,7 +195,8 @@ line15 = {
     "file": "tests/data/line/hello15.pdl",
     "errors": [
         "",
-        "tests/data/line/hello15.pdl:7 - Error during the evaluation of ${ boolean }: 'boolean' is undefined",
+        "tests/data/line/hello15.pdl:7:7 - Error during the evaluation of ${ boolean }: 'boolean' is undefined",
+        "  in text[0].return.lastOf[0].get",
     ],
 }
 
@@ -194,8 +209,10 @@ line16 = {
     "file": "tests/data/line/hello16.pdl",
     "errors": [
         "",
-        "tests/data/line/hello16.pdl:10 - Type errors during spec checking:",
-        "tests/data/line/hello16.pdl:10 - 30 should be of type <class 'str'>",
+        "tests/data/line/hello16.pdl:10:3 - Type errors during spec checking:",
+        "  in text[1].spec",
+        "tests/data/line/hello16.pdl:10:24 - 30 should be of type <class 'str'>",
+        "  in text[1].spec.carol",
     ],
 }
 
@@ -208,8 +225,9 @@ line17 = {
     "file": "tests/data/line/hello17.pdl",
     "errors": [
         "",
-        "tests/data/line/hello17.pdl:4 - Type errors during spec checking:",
-        "tests/data/line/hello17.pdl:4 - hello should be of type <class 'int'>",
+        "tests/data/line/hello17.pdl:4:3 - Type errors during spec checking:",
+        "  in text[0].spec",
+        "tests/data/line/hello17.pdl:4:3 - hello should be of type <class 'int'>",
     ],
 }
 
@@ -222,7 +240,8 @@ line18 = {
     "file": "tests/data/line/hello18.pdl",
     "errors": [
         "",
-        "tests/data/line/hello18.pdl:13 - Error during the evaluation of ${ J == 5 }: 'J' is undefined",
+        "tests/data/line/hello18.pdl:13:3 - Error during the evaluation of ${ J == 5 }: 'J' is undefined",
+        "  in text[2].until",
     ],
 }
 
@@ -235,9 +254,8 @@ line19 = {
     "file": "tests/data/line/hello19.pdl",
     "errors": [
         "",
-        "tests/data/line/hello19.pdl:6 - Error during the evaluation of ${ models }: 'models' is undefined",
-        # "tests/data/line/hello19.pdl:6 - Type errors during spec checking:",
-        # "tests/data/line/hello19.pdl:6 -  should be of type <class 'int'>",
+        "tests/data/line/hello19.pdl:6:3 - Error during the evaluation of ${ models }: 'models' is undefined",
+        "  in text[1].model",
     ],
 }
 
@@ -250,7 +268,8 @@ line20 = {
     "file": "tests/data/line/hello20.pdl",
     "errors": [
         "",
-        "tests/data/line/hello20.pdl:3 - Error during the evaluation of Who is${ NAME }?: 'NAME' is undefined",
+        "tests/data/line/hello20.pdl:3:3 - Error during the evaluation of Who is${ NAME }?: 'NAME' is undefined",
+        "  in text[0]",
     ],
 }
 
@@ -263,7 +282,8 @@ line21 = {
     "file": "tests/data/line/hello21.pdl",
     "errors": [
         "",
-        "tests/data/line/hello21.pdl:3 - Error during the evaluation of ${ QUESTION }: 'QUESTION' is undefined",
+        "tests/data/line/hello21.pdl:3:3 - Error during the evaluation of ${ QUESTION }: 'QUESTION' is undefined",
+        "  in text[0].if",
     ],
 }
 
@@ -276,7 +296,8 @@ line22 = {
     "file": "tests/data/line/hello22.pdl",
     "errors": [
         "",
-        "tests/data/line/hello22.pdl:4 - Error during the evaluation of ${ I }: 'I' is undefined",
+        "tests/data/line/hello22.pdl:4:3 - Error during the evaluation of ${ I }: 'I' is undefined",
+        "  in text[0].then",
     ],
 }
 
@@ -289,7 +310,8 @@ line23 = {
     "file": "tests/data/line/hello23.pdl",
     "errors": [
         "",
-        "tests/data/line/hello23.pdl:5 - Error during the evaluation of ${ I }: 'I' is undefined",
+        "tests/data/line/hello23.pdl:5:3 - Error during the evaluation of ${ I }: 'I' is undefined",
+        "  in text[0].else",
     ],
 }
 
@@ -302,7 +324,8 @@ line24 = {
     "file": "tests/data/line/hello24.pdl",
     "errors": [
         "",
-        "tests/data/line/hello24.pdl:25 - Error during the evaluation of Hello,${ GEN1 }: 'GEN1' is undefined",
+        "tests/data/line/hello24.pdl:25:5 - Error during the evaluation of Hello,${ GEN1 }: 'GEN1' is undefined",
+        "  in text[3].args.sentence",
     ],
 }
 
@@ -330,7 +353,8 @@ line26 = {
     "file": "tests/data/line/hello26.pdl",
     "errors": [
         "",
-        "tests/data/line/hello26.pdl:12 - Lists inside the For block must be of the same length.",
+        "tests/data/line/hello26.pdl:12:7 - Lists inside the For block must be of the same length.",
+        "  in text[1].input.text[0].for",
     ],
 }
 
@@ -343,7 +367,8 @@ line27 = {
     "file": "tests/data/line/hello27.pdl",
     "errors": [
         "",
-        "tests/data/line/hello27.pdl:12 - Lists inside the For block must be of the same length.",
+        "tests/data/line/hello27.pdl:12:7 - Lists inside the For block must be of the same length.",
+        "  in text[1].input.text[0].for",
     ],
 }
 
@@ -356,7 +381,8 @@ line28 = {
     "file": "tests/data/line/hello28.pdl",
     "errors": [
         "",
-        "tests/data/line/hello28.pdl:9 - Error during the evaluation of ${ QUESTION1 }: 'QUESTION1' is undefined",
+        "tests/data/line/hello28.pdl:9:3 - Error during the evaluation of ${ QUESTION1 }: 'QUESTION1' is undefined",
+        "  in text[2]",
     ],
 }
 
@@ -369,7 +395,8 @@ line29 = {
     "file": "tests/data/line/hello29.pdl",
     "errors": [
         "",
-        "tests/data/line/hello29.pdl:10 - Error during the evaluation of ${ QUESTION1 }: 'QUESTION1' is undefined",
+        "tests/data/line/hello29.pdl:10:5 - Error during the evaluation of ${ QUESTION1 }: 'QUESTION1' is undefined",
+        "  in text[2].data.x",
     ],
 }
 
@@ -382,7 +409,8 @@ line30 = {
     "file": "tests/data/line/hello30.pdl",
     "errors": [
         "",
-        "tests/data/line/hello30.pdl:6 - Values inside the For block must be lists but got <class 'int'>.",
+        "tests/data/line/hello30.pdl:6:3 - Values inside the For block must be lists but got <class 'int'>.",
+        "  in for.k",
     ],
 }
 
@@ -395,9 +423,10 @@ line31 = {
     "file": "tests/data/line/hello31.pdl",
     "errors": [
         "",
-        "tests/data/line/hello31.pdl:1 - Missing required field: function",
-        "tests/data/line/hello31.pdl:1 - Missing required field: return",
-        "tests/data/line/hello31.pdl:9 - Field not allowed: show_result",
+        "tests/data/line/hello31.pdl:1:1 - Missing required field: function",
+        "tests/data/line/hello31.pdl:1:1 - Missing required field: return",
+        "tests/data/line/hello31.pdl:9:7 - Field not allowed: show_result",
+        "  in defs.get_current_weather.return.show_result",
     ],
 }
 
@@ -410,8 +439,9 @@ line32 = {
     "file": "tests/data/line/hello32.pdl",
     "errors": [
         "",
-        "tests/data/line/hello32.pdl:4 - Type errors during spec checking:",
-        "tests/data/line/hello32.pdl:4 - 1 should be of type <class 'str'>",
+        "tests/data/line/hello32.pdl:4:5 - Type errors during spec checking:",
+        "  in defs.x.spec",
+        "tests/data/line/hello32.pdl:4:5 - 1 should be of type <class 'str'>",
     ],
 }
 

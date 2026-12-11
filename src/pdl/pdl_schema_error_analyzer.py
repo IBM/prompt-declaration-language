@@ -1,5 +1,5 @@
 from .pdl_ast import PdlLocationType
-from .pdl_location_utils import append, get_loc_string
+from .pdl_location_utils import append, located_message
 from .pdl_schema_utils import convert_to_json_type, json_types_convert
 
 
@@ -103,18 +103,20 @@ def analyze_errors(defs, schema, data, loc: PdlLocationType) -> list[str]:  # no
                 or not isinstance(data, the_type)  # type: ignore
             ):
                 ret.append(
-                    get_loc_string(loc)
-                    + str(data)
-                    + " should be of type "
-                    + str(the_type)
+                    located_message(
+                        loc,
+                        str(data) + " should be of type " + str(the_type),
+                        has_body=False,
+                    )
                 )
         if "enum" in schema:
             if data not in schema["enum"]:
                 ret.append(
-                    get_loc_string(loc)
-                    + str(data)
-                    + " should be one of: "
-                    + str(schema["enum"])
+                    located_message(
+                        loc,
+                        str(data) + " should be one of: " + str(schema["enum"]),
+                        has_body=False,
+                    )
                 )
 
     elif "$ref" in schema:
@@ -124,7 +126,9 @@ def analyze_errors(defs, schema, data, loc: PdlLocationType) -> list[str]:  # no
 
     elif is_array(schema):
         if not isinstance(data, list):
-            ret.append(get_loc_string(loc) + str(data) + " should be a list")
+            ret.append(
+                located_message(loc, str(data) + " should be a list", has_body=False)
+            )
         else:
             for i, item in enumerate(data):
                 newloc = append(loc, "[" + str(i) + "]")
@@ -132,13 +136,17 @@ def analyze_errors(defs, schema, data, loc: PdlLocationType) -> list[str]:  # no
 
     elif is_object(schema):
         if not isinstance(data, dict):
-            ret.append(get_loc_string(loc) + str(data) + " should be an object")
+            ret.append(
+                located_message(loc, str(data) + " should be an object", has_body=False)
+            )
         else:
             if "required" in schema.keys():
                 required_fields = schema["required"]
                 for missing in list(set(required_fields) - set(data.keys())):
                     ret.append(
-                        get_loc_string(loc) + "Missing required field: " + missing
+                        located_message(
+                            loc, "Missing required field: " + missing, has_body=False
+                        )
                     )
             if "properties" in schema.keys():
                 all_fields = schema["properties"].keys()
@@ -149,7 +157,11 @@ def analyze_errors(defs, schema, data, loc: PdlLocationType) -> list[str]:  # no
                 ):
                     for field in extras:
                         nloc = append(loc, field)
-                        ret.append(get_loc_string(nloc) + "Field not allowed: " + field)
+                        ret.append(
+                            located_message(
+                                nloc, "Field not allowed: " + field, has_body=False
+                            )
+                        )
 
                 valid_fields = list(set(all_fields) & set(data.keys()))
                 for field in valid_fields:
@@ -190,10 +202,11 @@ def analyze_errors(defs, schema, data, loc: PdlLocationType) -> list[str]:  # no
                     break
             if not the_type_exists:
                 ret.append(
-                    get_loc_string(loc)
-                    + str(data)
-                    + " should be of type "
-                    + str(schema)
+                    located_message(
+                        loc,
+                        str(data) + " should be of type " + str(schema),
+                        has_body=False,
+                    )
                 )
 
         elif isinstance(data, list):
@@ -204,7 +217,11 @@ def analyze_errors(defs, schema, data, loc: PdlLocationType) -> list[str]:  # no
             if found is not None:
                 ret += analyze_errors(defs, found, data, loc)
             else:
-                ret.append(get_loc_string(loc) + str(data) + " should not be a list")
+                ret.append(
+                    located_message(
+                        loc, str(data) + " should not be a list", has_body=False
+                    )
+                )
 
         elif isinstance(data, dict):
             match_ref = {}
@@ -217,10 +234,11 @@ def analyze_errors(defs, schema, data, loc: PdlLocationType) -> list[str]:  # no
 
             if match_ref == {}:
                 ret.append(
-                    get_loc_string(loc)
-                    + str(data)
-                    + " should be of type: "
-                    + str(schema)
+                    located_message(
+                        loc,
+                        str(data) + " should be of type: " + str(schema),
+                        has_body=False,
+                    )
                 )
 
             else:

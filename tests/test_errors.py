@@ -37,7 +37,7 @@ def test_error1():
         [
             "line 0 - Missing required field: return",
             "line 0 - Missing required field: function",
-            "line 0 - Field not allowed: texts",
+            "line 0 - Field not allowed: texts\n  in texts",
         ],
     )
 
@@ -63,7 +63,7 @@ def test_error2():
     error(
         error2,
         [
-            "line 0 - Field not allowed: parameterss",
+            "line 0 - Field not allowed: parameterss\n  in text[1].parameterss",
         ],
     )
 
@@ -140,7 +140,7 @@ def test_error5():
     error(
         error5,
         [
-            "line 0 - Field not allowed: lans",
+            "line 0 - Field not allowed: lans\n  in text[1].lans",
         ],
     )
 
