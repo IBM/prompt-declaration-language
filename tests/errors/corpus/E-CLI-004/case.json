@@ -8,6 +8,5 @@
     "{pdl_model_default_parameters: [{\"*\": 3}]}",
     "prog.pdl"
   ],
-  "expect_exit": 1,
-  "traceback_expected": true
+  "expect_exit": 1
 }

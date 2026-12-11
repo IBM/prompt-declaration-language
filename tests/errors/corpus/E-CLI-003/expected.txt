@@ -4,10 +4,13 @@ $ exit: 1
 (empty)
 
 --- stderr ---
-Traceback (most recent call last):
-  ...
-yaml.parser.ParserError: while parsing a flow node
-expected the node content, but found '<stream end>'
-  in "<unicode string>", line 1, column 5:
-    {a:
-        ^
+--data:1:5 - not valid YAML: expected a value, but the input ended
+
+1 | {a:
+  |     ^ a value is expected here
+
+  `--data` (`-d`) is read as a YAML mapping of variable names to values.
+
+  note: this is the command-line argument, not `prog.pdl`; the program was
+        never read.
+  help: give the key a value and close the brace, e.g. -d '{a: 1}'

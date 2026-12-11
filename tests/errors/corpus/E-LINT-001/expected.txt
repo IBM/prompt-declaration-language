@@ -2,7 +2,8 @@ $ exit: 1
 
 --- stdout ---
  - ❌  prog.pdl
-     PDLParseError: ['prog.pdl:5:5 - Field not allowed: parameterss\n  in text[1].parameterss']
+     PDLParseError: prog.pdl:5:5 - Field not allowed: parameterss
+  in text[1].parameterss
 ----------------------------------------------------------------------------------------------------
 😮  Linting failed for 1 file(s):
  - prog.pdl

@@ -6,6 +6,5 @@
     "none",
     "no_such_file.pdl"
   ],
-  "expect_exit": 1,
-  "traceback_expected": true
+  "expect_exit": 1
 }

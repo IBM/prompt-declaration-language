@@ -4,5 +4,5 @@ $ exit: 1
 (empty)
 
 --- stderr ---
-prog.pdl:3:3 - PDL Code error: ScannerError('while scanning a quoted scalar', <yaml.error.Mark object at 0xADDR>, 'found unexpected end of stream', <yaml.error.Mark object at 0xADDR>)
+prog.pdl:3:3 - PDL Code error: PDLYamlError(['<program:prog.pdl#text[0].code>:4:1 - not valid YAML: a quoted string is never closed\n\n2 | - "hello\n  |   ^ this quote is never closed\n...\n4 |\n  | ^ the input ends here, with the string still open\n\n  A PDL program is a YAML document: it must parse as YAML before any PDL rule\n  is checked.\n\n  help: close the quote opened on line 2.'])
   in text[0]

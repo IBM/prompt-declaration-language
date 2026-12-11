@@ -2,16 +2,17 @@ $ exit: 1
 
 --- stdout ---
  - ❌  prog.pdl
-Traceback (most recent call last):
-  ...
-yaml.parser.ParserError: while parsing a block collection
-  in "<unicode string>", line 2, column 3:
-      - "hello
-      ^
-expected <block end>, but found '<scalar>'
-  in "<unicode string>", line 3, column 6:
-      - "world"
-         ^
+     PDLYamlError: prog.pdl:3:6 - not valid YAML: expected the end of the list, but found another value
+
+2 |   - "hello
+  |     ^ this double quote opens a string that is never closed on this line
+3 |   - "world"
+  |      ^ so YAML read everything up to here as one value
+
+  A PDL program is a YAML document: it must parse as YAML before any PDL rule
+  is checked.
+
+  help: close the string on line 2
 ----------------------------------------------------------------------------------------------------
 😮  Linting failed for 1 file(s):
  - prog.pdl

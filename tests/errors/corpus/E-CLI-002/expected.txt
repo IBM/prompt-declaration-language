@@ -4,6 +4,9 @@ $ exit: 1
 (empty)
 
 --- stderr ---
-Traceback (most recent call last):
-  ...
-IsADirectoryError: [Errno 21] Is a directory: 'sub'
+cannot read `sub`: it is a directory, not a PDL program file
+
+  `pdl` takes the path of one PDL program file, usually with a `.pdl` suffix.
+  `sub` contains no `.pdl` files.
+
+  help: give the path of a program file, e.g. `pdl path/to/program.pdl`.
