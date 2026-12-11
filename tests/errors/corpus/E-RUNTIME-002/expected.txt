@@ -4,6 +4,10 @@ $ exit: 1
 (empty)
 
 --- stderr ---
-Traceback (most recent call last):
-  ...
-FileNotFoundError: [Errno 2] No such file or directory: 'nosuch.pdl'
+prog.pdl:1:1 - cannot import `nosuch`: no such file `nosuch.pdl`
+
+  `import: nosuch` looks for the file `nosuch.pdl`: PDL appends `.pdl` to an
+  import path that does not already end in it. Nothing exists at that path,
+  and the current directory contains no other `.pdl` files.
+
+  help: check the path; it is resolved relative to the current directory.

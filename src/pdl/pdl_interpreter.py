@@ -141,12 +141,23 @@ from .pdl_context import (
     deserialize,
     ensure_context,
 )
-from .pdl_diagnostics import wrap
+from .pdl_diagnostics import program_read_diagnostic, wrap
 from .pdl_interpreter_state import InterpreterState, ScopeType
 from .pdl_lazy import PdlConst, PdlDict, PdlLazy, PdlList, lazy_apply
 from .pdl_llms import LitellmModel
-from .pdl_location_utils import append, located_message, nested_source_name
-from .pdl_parser import PDLOSParseError, PDLParseError, parse_file, parse_str
+from .pdl_location_utils import (
+    append,
+    is_unnamed,
+    located_message,
+    nested_source_name,
+)
+from .pdl_parser import (
+    PDLOSParseError,
+    PDLParseError,
+    parse_file,
+    parse_str,
+    undecodable_source_error,
+)
 from .pdl_python_repl import PythonREPL
 from .pdl_scheduler import (
     yield_background,
@@ -2855,33 +2866,82 @@ def process_include(
     file = state.cwd / block.include
     try:
         prog, new_loc = parse_file(file)
+    except PDLOSParseError as exc:
+        # `parse_file` words an unreadable file for the `pdl` command line; an
+        # `include:` target is not a command-line argument.
+        cause = exc.__cause__ if isinstance(exc.__cause__, OSError) else exc
+        raise unreadable_program_error(
+            state, block, loc, "include", block.include, file, cause
+        ) from exc
+    except PDLParseError as exc:
+        raise invalid_program_error(block, loc, "include", block.include, exc) from exc
+    try:
         result, background, scope, trace = process_block(
             state, scope, prog.root, new_loc
         )
         include_trace = block.model_copy(update={"pdl__trace": trace})
         return result, background, scope, include_trace
-    except PDLOSParseError as exc:
-        # `parse_file` words an unreadable file for the `pdl` command line. An
-        # `include:` target is not a command-line argument, so it is not reported
-        # with that advice: the `OSError` is raised as it was before
-        # `parse_file` wrapped it, until `include:` has a diagnostic of its own.
-        cause = exc.__cause__
-        if isinstance(cause, OSError):
-            raise cause from None  # pylint: disable=raising-non-exception
-        raise
-    except PDLParseError as exc:
-        message = f"Attempting to include invalid yaml: {str(file)}\n{exc.text}"
-        raise PDLRuntimeError(
-            message,
-            loc=loc,
-            trace=ErrorBlock(msg=message, program=block.model_copy()),
-            source_exception=exc,
-        ) from exc
     except PDLRuntimeProcessBlocksError as exc:
         trace = block.model_copy(update={"pdl__trace": exc.blocks})
         raise PDLRuntimeError(
             exc.message, loc=exc.loc or loc, trace=trace, source_exception=exc
         ) from exc
+
+
+def unreadable_program_error(  # pylint: disable=too-many-arguments, too-many-positional-arguments
+    state: InterpreterState,
+    block: IncludeBlock | ImportBlock,
+    loc: PdlLocationType,
+    keyword: str,
+    written: str,
+    file: Path,
+    exc: OSError,
+) -> PDLRuntimeError:
+    """An `include:` or `import:` named a file that cannot be read.
+
+    The diagnostic carries no location of its own: the error is raised at the
+    block's `loc`, and the runtime error path renders that as the header. The
+    `OSError` is the `source_exception`, so a `retry` configured on
+    `FileNotFoundError` still matches it.
+    """
+    importing = None if is_unnamed(loc.file) else Path(loc.file)
+    message = program_read_diagnostic(
+        keyword=keyword,
+        written=written,
+        resolved=file,
+        cwd=state.cwd,
+        exc=exc,
+        importing=importing,
+    ).text
+    return PDLRuntimeError(
+        message,
+        loc=loc,
+        trace=ErrorBlock(msg=message, program=block.model_copy()),
+        source_exception=exc,
+    )
+
+
+def invalid_program_error(
+    block: IncludeBlock | ImportBlock,
+    loc: PdlLocationType,
+    keyword: str,
+    written: str,
+    exc: PDLParseError,
+) -> PDLRuntimeError:
+    """An `include:` or `import:` named a file that is not a valid PDL program.
+
+    The parse error already names the file, the line and what is wrong there;
+    it is quoted as text under a header naming the block that read the file.
+    """
+    message = (
+        f"cannot {keyword} `{written}`: it is not a valid PDL program\n\n{exc.text}"
+    )
+    return PDLRuntimeError(
+        message,
+        loc=loc,
+        trace=ErrorBlock(msg=message, program=block.model_copy()),
+        source_exception=exc,
+    )
 
 
 def process_import(
@@ -2894,10 +2954,24 @@ def process_import(
     if not path.endswith(".pdl"):
         path += ".pdl"
     file = state.cwd / path
+    # The file is read here rather than through `parse_file`, because its text
+    # is the key of the `state.imported` cache below.
     try:
         with open(file, "r", encoding="utf-8") as pdl_fp:
             prog_str = pdl_fp.read()
+    except OSError as exc:
+        raise unreadable_program_error(
+            state, block, loc, "import", block.import_, file, exc
+        ) from exc
+    except UnicodeDecodeError as exc:
+        raise invalid_program_error(
+            block, loc, "import", block.import_, undecodable_source_error(file, exc)
+        ) from exc
+    try:
         prog, new_loc = parse_str(prog_str, file_name=str(file))
+    except PDLParseError as exc:
+        raise invalid_program_error(block, loc, "import", block.import_, exc) from exc
+    try:
         cache = state.imported.get(prog_str)
         if cache is None:
             import_scope = empty_scope | {
@@ -2917,14 +2991,6 @@ def process_import(
             new_scope, trace = cache
         import_trace = block.model_copy(update={"pdl__trace": trace})
         return new_scope, DependentContext([]), scope, import_trace
-    except PDLParseError as exc:
-        message = f"Attempting to import invalid yaml: {str(file)}\n{exc.text}"
-        raise PDLRuntimeError(
-            message,
-            loc=loc,
-            trace=ErrorBlock(msg=message, program=block.model_copy()),
-            source_exception=exc,
-        ) from exc
     except PDLRuntimeProcessBlocksError as exc:
         trace = block.model_copy(update={"pdl__trace": exc.blocks})
         raise PDLRuntimeError(

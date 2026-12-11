@@ -4,10 +4,20 @@ $ exit: 1
 (empty)
 
 --- stderr ---
-prog.pdl:3:1 - The key `text` is written 3 times in the same mapping
+prog.pdl:3:1 - the key `text` is written 3 times in the same mapping
   in text
-prog.pdl:1:1 - `text` is first written here
-A YAML mapping gives each key one value. Most YAML readers accept a key written more than once and silently keep the last value, discarding the ones before it; PDL rejects the program instead of choosing between them for you. Remove all but one.
-`text` is written 3 times in this mapping; the two positions above are the first two.
-`defs` is also written more than once in this mapping.
-1 other mapping in this program has a repeated key too.
+
+1 | text: one
+  | ^ first written here
+...
+3 | text: two
+  | ^ written again here
+
+  A YAML mapping gives each key one value. Most YAML readers accept a key
+  written more than once and silently keep the last value, discarding the ones
+  before it; PDL rejects the program instead of choosing between them for you.
+
+  note: `text` is written 3 times here; the two shown above are the first two.
+  note: `defs` is also written more than once in this mapping.
+  note: 1 other mapping in this program has a repeated key too.
+  help: remove all but one, or merge them into a single `text:`.

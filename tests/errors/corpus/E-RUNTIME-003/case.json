@@ -1,5 +1,5 @@
 {
   "id": "E-RUNTIME-003",
-  "title": "include: prefixes a schema error with \"invalid yaml\"",
+  "title": "include: of a file that fails the schema",
   "expect_exit": 1
 }
