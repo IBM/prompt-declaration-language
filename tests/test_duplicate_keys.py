@@ -164,52 +164,59 @@ def test_other_mappings_are_counted_by_mapping_not_by_key():
 # What the user is told
 # --------------------------------------------------------------------------
 
-RULE = (
-    "A YAML mapping gives each key one value. Most YAML readers accept a key "
-    "written more than once and silently keep the last value, discarding the "
-    "ones before it; PDL rejects the program instead of choosing between them "
-    "for you."
-)
 
-
-def message_of(source: str, file_name: str | None = "prog.pdl") -> list[str]:
+def message_of(source: str, file_name: str | None = "prog.pdl") -> str:
     with pytest.raises(PDLDuplicateKeyError) as caught:
         parse_str(source, file_name=file_name)
-    return caught.value.message
+    assert str(caught.value) == caught.value.text
+    return caught.value.text
+
+
+def flat(text: str) -> str:
+    """The text with its prose wrapping collapsed."""
+    return " ".join(text.split())
 
 
 def test_the_message_points_at_both_occurrences():
     source = "description: demo\ndefs:\n  greeting: Hello\n  greeting: Bye\ntext: hi\n"
-    assert message_of(source) == [
-        "prog.pdl:4:3 - The key `greeting` is written twice in the same mapping"
-        "\n  in defs.greeting",
-        "prog.pdl:3:3 - `greeting` is first written here",
-        RULE + " Remove one of them.",
-    ]
+    assert message_of(source) == "\n".join(
+        [
+            "prog.pdl:4:3 - the key `greeting` is written twice in the same mapping",
+            "  in defs.greeting",
+            "",
+            "3 |   greeting: Hello",
+            "  |   ^ first written here",
+            "4 |   greeting: Bye",
+            "  |   ^ written again here",
+            "",
+            "  A YAML mapping gives each key one value. Most YAML readers accept a key",
+            "  written more than once and silently keep the last value, discarding the ones",
+            "  before it; PDL rejects the program instead of choosing between them for you.",
+            "",
+            "  help: remove one of them, or merge them into a single `greeting:`.",
+        ]
+    )
 
 
 def test_a_repeat_at_the_top_level_has_a_path_too():
     """The path names the repeated key, so even the root mapping has one."""
-    assert message_of("text: hello\ntext: world\n")[0] == (
-        "prog.pdl:2:1 - The key `text` is written twice in the same mapping"
-        "\n  in text"
-    )
+    assert message_of("text: hello\ntext: world\n").split("\n")[:2] == [
+        "prog.pdl:2:1 - the key `text` is written twice in the same mapping",
+        "  in text",
+    ]
 
 
 def test_a_string_program_is_named_as_one():
-    assert message_of("text: hello\ntext: world\n", file_name=None)[1] == (
-        "<program>:1:1 - `text` is first written here"
+    assert message_of("text: hello\ntext: world\n", file_name=None).startswith(
+        "<program>:2:1 - the key `text` is written twice"
     )
 
 
 def test_three_occurrences_say_so_and_ask_for_all_but_one():
-    message = message_of("text: a\ntext: b\ntext: c\n")
-    assert message[0].startswith("prog.pdl:2:1 - The key `text` is written 3 times")
-    assert message[2] == RULE + " Remove all but one."
-    assert message[3] == (
-        "`text` is written 3 times in this mapping; the two positions above are "
-        "the first two."
-    )
+    message = flat(message_of("text: a\ntext: b\ntext: c\n"))
+    assert message.startswith("prog.pdl:2:1 - the key `text` is written 3 times")
+    assert "note: `text` is written 3 times here; the two shown above are" in message
+    assert "help: remove all but one, or merge them into a single `text:`." in message
 
 
 def test_more_repeats_are_counted_not_listed():
@@ -218,17 +225,18 @@ def test_more_repeats_are_counted_not_listed():
         "a: 1\nb: 2\nc: 3\na: 4\nb: 5\nc: 6\ndefs:\n  x: 1\n  x: 2\n  y: 1\n  y: 2\n"
     )
     message = message_of(source)
-    assert message[0].startswith("prog.pdl:4:1 - The key `a` is written twice")
-    assert message[3:] == [
-        "`b` and `c` are also written more than once in this mapping.",
-        "1 other mapping in this program has a repeated key too.",
+    assert message.startswith("prog.pdl:4:1 - the key `a` is written twice")
+    assert message.splitlines()[-3:] == [
+        "  note: `b` and `c` are also written more than once in this mapping.",
+        "  note: 1 other mapping in this program has a repeated key too.",
+        "  help: remove one of them, or merge them into a single `a:`.",
     ]
 
 
 def test_a_long_or_multi_line_key_is_quoted_on_one_line():
     key = "a very long key that goes on " * 3
     source = f"? |\n  {key}\n: 1\n? |\n  {key}\n: 2\n"
-    head, path = message_of(source)[0].split("\n")
+    head, path = message_of(source).split("\n")[:2]
     assert "`a very long key that goes on a very lon…`" in head
     assert path == "  in a very long key that goes on a very lon…"
 
@@ -243,8 +251,8 @@ def test_a_duplicate_key_is_not_a_yaml_error():
     assert issubclass(PDLDuplicateKeyError, PDLParseError)
     assert not issubclass(PDLDuplicateKeyError, yaml.YAMLError)
     assert yaml.safe_load("text: hello\ntext: world\n") == {"text": "world"}
-    for line in message_of("text: hello\ntext: world\n"):
-        assert "invalid" not in line and "not valid" not in line
+    message = message_of("text: hello\ntext: world\n")
+    assert "invalid" not in message and "not valid" not in message
 
 
 # --------------------------------------------------------------------------
@@ -259,8 +267,8 @@ def test_the_cli_reports_it_and_fails(
     program.write_text("text: hello\ntext: world\n", encoding="utf-8")
     assert generate(program, None, empty_scope, None) == 1
     err = capsys.readouterr().err
-    assert f"{program}:2:1 - The key `text` is written twice" in err
-    assert f"{program}:1:1 - `text` is first written here" in err
+    assert f"{program}:2:1 - the key `text` is written twice" in err
+    assert "1 | text: hello\n  | ^ first written here" in err
 
 
 def test_exec_file_and_exec_str_raise_a_parse_error(tmp_path: Path):
@@ -278,7 +286,10 @@ def test_an_included_file_with_a_repeat_fails_the_include(tmp_path: Path):
     main.write_text("include: part.pdl\n", encoding="utf-8")
     with pytest.raises(PDLRuntimeError) as caught:
         exec_file(str(main))
-    assert "The key `text` is written twice" in caught.value.message
+    assert caught.value.message.startswith(
+        "cannot include `part.pdl`: it is not a valid PDL program\n\n"
+    )
+    assert "the key `text` is written twice" in caught.value.message
 
 
 def test_a_nested_pdl_program_with_a_repeat_fails_the_block():

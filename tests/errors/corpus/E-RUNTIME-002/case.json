@@ -1,6 +1,5 @@
 {
   "id": "E-RUNTIME-002",
   "title": "import names a missing file",
-  "expect_exit": 1,
-  "traceback_expected": true
+  "expect_exit": 1
 }
