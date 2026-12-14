@@ -2201,3 +2201,90 @@ def command_failed_diagnostic(*, command: str, status: int) -> Diagnostic:
 def command_not_found_diagnostic(*, command: str) -> Diagnostic:
     """E-CODE-003. `lang: command` names a program that is not on the `PATH`."""
     return Diagnostic(code="E-CODE-003", message=f"command not found: `{command}`")
+
+
+# --------------------------------------------------------------------------
+# Runtime: model calls, `contribute:`
+# --------------------------------------------------------------------------
+
+_MODEL_DETAIL_MAX = 100
+
+
+def exception_text(exc: BaseException) -> str:
+    """`ZeroDivisionError: division by zero`: the type and the first line of its text.
+
+    Never the repr: `ConnectError('[Errno 111] Connection refused')` is Python
+    quoting itself. A provider SDK can put a whole traceback in `str(exc)`, so
+    only the first line is kept.
+    """
+    try:
+        detail = str(exc).strip().split("\n", 1)[0].strip()
+    except Exception:  # pylint: disable=broad-except
+        detail = ""
+    name = type(exc).__name__
+    if not detail:
+        return name
+    if name in detail[: len(name) + 40]:
+        # `litellm.BadRequestError: ...` already names itself.
+        return detail
+    return f"{name}: {detail}"
+
+
+def model_call_message(model_id: str, detail: str) -> str:
+    """`Error during '<model>' model call`, with the provider's text.
+
+    On the header when it is short, as a paragraph below it when it is not:
+    LiteLLM's messages run long, and a header is clipped at `HEADER_MAX`.
+    """
+    head = f"Error during '{model_id}' model call"
+    if len(detail) <= _MODEL_DETAIL_MAX and "\n" not in detail:
+        return f"{head}: {detail}"
+    return head + "\n\n" + "\n".join(wrap(" ".join(detail.split())))
+
+
+_CONTRIBUTE_TARGETS = ("result", "context", "stdout", "stderr")
+
+
+def contribute_keys_diagnostic(*, keys: Sequence[str]) -> Diagnostic:
+    """E-RUNTIME-007. A `contribute:` mapping entry names one target, not several."""
+    count = f"{len(keys)}: {_oxford(keys, 'and')}" if keys else "none"
+    suggestions = []
+    if len(keys) > 1:
+        suggestions.append(Suggestion("give each key its own item in the list."))
+    return Diagnostic(
+        code="E-RUNTIME-007",
+        message=f"a `contribute:` entry should have one key, but this one has {count}",
+        suggestions=suggestions,
+    )
+
+
+def contribute_unknown_diagnostic(
+    *, target: str, aggregators: Sequence[str]
+) -> Diagnostic:
+    """E-RUNTIME-007. `contribute:` names nothing PDL can contribute to."""
+    pool = list(_CONTRIBUTE_TARGETS) + [
+        a for a in aggregators if a not in _CONTRIBUTE_TARGETS
+    ]
+    near = difflib.get_close_matches(target, pool, n=1, cutoff=0.7)
+    if near:
+        suggestion = Suggestion(f"did you mean `{near[0]}`?")
+    else:
+        suggestion = Suggestion(
+            f"use {_oxford(list(_CONTRIBUTE_TARGETS))}, or the name of an aggregator."
+        )
+    return Diagnostic(
+        code="E-RUNTIME-007",
+        message=f"`contribute:` names `{target}`, which is not defined",
+        suggestions=[suggestion],
+    )
+
+
+def contribute_not_aggregator_diagnostic(*, target: str, value: Any) -> Diagnostic:
+    """E-RUNTIME-007. `contribute:` names a variable that holds no aggregator."""
+    return Diagnostic(
+        code="E-RUNTIME-007",
+        message=(
+            f"`contribute:` names `{target}`, which is "
+            f"{_with_article(_yaml_shape(value))}, not an aggregator"
+        ),
+    )

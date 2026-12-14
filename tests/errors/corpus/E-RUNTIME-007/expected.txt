@@ -4,5 +4,7 @@ $ exit: 1
 (empty)
 
 --- stderr ---
-prog.pdl:4:5 - Contributions are expected to be strings or dictionaries of length 1 but got {elem}
+prog.pdl:4:5 - a `contribute:` entry should have one key, but this one has 2: `stdout` and `stderr`
   in contribute[0]
+
+  help: give each key its own item in the list.

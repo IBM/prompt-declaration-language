@@ -4,7 +4,5 @@ $ exit: 1
 (empty)
 
 --- stderr ---
-prog.pdl:8:5 - Type errors during function call to ${ greet }:
-  in text[0].args
 prog.pdl:9:7 - `name:` should be a string, but `42` is an integer
   in text[0].args.name

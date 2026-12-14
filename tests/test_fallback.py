@@ -74,7 +74,7 @@ fallback: "Error"
         _ = exec_str(prog_str)
     assert (
         str(exc.value.message)
-        == "Type errors during spec checking:\n<program>:4:1 - the block's result should be an integer, but `Error` is a string\n  in fallback.spec"
+        == "the block's result should be an integer, but `Error` is a string\n  in fallback.spec"
     )
 
 

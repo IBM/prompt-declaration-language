@@ -14,6 +14,7 @@ from .pdl_ast import (
     OpenaiModelBlock,
     PDLRuntimeError,
 )
+from .pdl_diagnostics import exception_text, model_call_message
 from .pdl_interpreter_state import InterpreterState
 from .pdl_lazy import PdlConst, PdlLazy, lazy_apply
 from .pdl_schema_utils import pdltype_to_jsonschema
@@ -125,7 +126,10 @@ class OpenaiModel:
                 response.model_dump(),
             )
         except httpx.RequestError as exc:
-            message = f"model '{model_id}' encountered {repr(exc)} trying to {exc.request.method} against {exc.request.url}"
+            message = model_call_message(
+                model_id,
+                f"{exception_text(exc)} trying to {exc.request.method} against {exc.request.url}",
+            )
             loc = block.pdl__location
             raise PDLRuntimeError(
                 message,
@@ -133,7 +137,7 @@ class OpenaiModel:
                 trace=ErrorBlock(msg=message, pdl__location=loc, program=block),
             ) from exc
         except Exception as exc:
-            message = f"Error during '{model_id}' model call: {repr(exc)}"
+            message = model_call_message(model_id, exception_text(exc))
             loc = block.pdl__location
             raise PDLRuntimeError(
                 message,
@@ -168,6 +172,11 @@ class OpenaiModel:
         def update_end_nanos(future):
             import time
 
+            # A failed call is reported once, by whoever reads the result. Read
+            # here too, it raised again inside the executor, which logged it as
+            # a traceback -- even when a `fallback:` had handled the failure.
+            if future.cancelled() or future.exception() is not None:
+                return
             result = future.result()[1]
             if (
                 block.pdl__usage is not None

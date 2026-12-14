@@ -149,6 +149,9 @@ from .pdl_diagnostics import (
     code_raised_diagnostic,
     command_failed_diagnostic,
     command_not_found_diagnostic,
+    contribute_keys_diagnostic,
+    contribute_not_aggregator_diagnostic,
+    contribute_unknown_diagnostic,
     parser_csv_limit_diagnostic,
     parser_failed_diagnostic,
     parser_group_diagnostic,
@@ -170,6 +173,7 @@ from .pdl_location_utils import (
     is_unnamed,
     located_message,
     nested_source_name,
+    split_located,
 )
 from .pdl_parser import (
     PDLOSParseError,
@@ -903,23 +907,41 @@ def context_in_contribute(block: AdvancedBlockType) -> bool:
 ResultWithTypeCheckingT = TypeVar("ResultWithTypeCheckingT")
 
 
-def result_with_type_checking(
+def result_with_type_checking(  # pylint: disable=too-many-arguments
     result: ResultWithTypeCheckingT,
     spec,
     msg: str,
     loc: PdlLocationType,
     trace: BlockType,
+    *,
+    subject: str = "the block's result",
 ) -> ResultWithTypeCheckingT:
-    errors = type_check_spec(result, spec, loc)
+    errors = type_check_spec(result, spec, loc, subject=subject)
     if len(errors) > 0:
-        message = msg + "\n" + "\n".join(errors)
+        err_loc, message = _one_located(errors, loc, msg)
         raise PDLRuntimeError(
             message,
-            loc=loc,
+            loc=err_loc,
             trace=ErrorBlock(msg=message, program=trace),
             fallback=result,
         )
     return result
+
+
+def _one_located(
+    errors: list[str], loc: PdlLocationType, headline: str
+) -> tuple[PdlLocationType, str]:
+    """Raise one type error under its own header, several under `headline`.
+
+    Each error already carries its own `file:line:col` header and `in` line.
+    Putting a single one under a second header printed two headers for one
+    fault; several still need the headline that says what they are about.
+    """
+    if len(errors) == 1:
+        split = split_located(errors[0], loc.file)
+        if split is not None:
+            return split
+    return loc, headline + "\n" + "\n".join(errors)
 
 
 def process_block_body_with_replay(
@@ -1886,7 +1908,7 @@ def process_contribution(
             target = elem
         case dict():
             if len(elem) != 1:
-                msg = "Contributions are expected to be strings or dictionaries of length 1 but got {elem}"
+                msg = contribute_keys_diagnostic(keys=[str(k) for k in elem]).text
                 raise PDLRuntimeError(
                     msg,
                     loc=loc,
@@ -1910,7 +1932,12 @@ def process_contribution(
             ):
                 return scope, elem
         case _:
-            msg = "Contributions are expected to be strings or dictionaries of length 1 but got {elem}"
+            msg = wrong_type_diagnostic(
+                field_name=None,
+                subject="a `contribute:` entry",
+                value=elem,
+                expected=["string", "mapping"],
+            ).text
             raise PDLRuntimeError(
                 msg,
                 loc=loc,
@@ -3027,12 +3054,10 @@ def process_call(
     args_loc = append(loc, "args")
     type_errors = type_check_args(args, closure.function, args_loc)
     if len(type_errors) > 0:
-        raise PDLRuntimeError(
-            f"Type errors during function call to {block.call}:\n"
-            + "\n".join(type_errors),
-            loc=args_loc,
-            trace=block.model_copy(),
+        err_loc, message = _one_located(
+            type_errors, args_loc, f"Type errors during function call to {block.call}:"
         )
+        raise PDLRuntimeError(message, loc=err_loc, trace=block.model_copy())
     current_context = scope.data["pdl_context"]
     try:
         result, background, call_trace = execute_call(
@@ -3068,13 +3093,17 @@ def execute_call(state, current_context, closure, args, loc):
         fun_loc = empty_block_location
     result, background, _, f_trace = process_block(state, f_scope, f_body, fun_loc)
     if closure.spec is not None:
+        name = ""
+        if closure.signature is not None:
+            name = closure.signature["function"].get("name", "")
         result = lazy_apply(
             lambda r: result_with_type_checking(
                 r,
                 closure.spec,
-                f"Type errors in result of the function{' ' + closure.signature['function'].get('name', '') if closure.signature is not None else ''}:",
+                f"Type errors in result of the function{' ' + name if name else ''}:",
                 fun_loc,
                 f_trace,
+                subject=f"the result of `{name}`" if name else "the function's result",
             ),
             result,
         )
@@ -3419,11 +3448,32 @@ def get_contribute_aggregator(
         case ContributeTarget.STDERR | "stderr":
             aggregator = FileAggregator(sys.stderr, flush=True)
         case str():
-            aggregator = get_var(target, scope, loc)
+            try:
+                aggregator = get_var(target, scope, loc)
+            except PDLRuntimeExpressionError as exc:
+                if not target.isidentifier() or target in scope:
+                    raise
+                msg = contribute_unknown_diagnostic(
+                    target=target,
+                    aggregators=[
+                        name
+                        for name, value in scope.items()
+                        if isinstance(value, Aggregator)
+                    ],
+                ).text
+                raise PDLRuntimeError(
+                    msg,
+                    loc=loc,
+                    trace=ErrorBlock(msg=msg, pdl__location=loc, program=block),
+                    fallback=[],
+                    source_exception=exc,
+                ) from exc
             if isinstance(aggregator, PdlLazy):
                 aggregator = aggregator.result()
             if not isinstance(aggregator, Aggregator):
-                msg = f"An aggregator was expected but got a value of type {type(aggregator)}."
+                msg = contribute_not_aggregator_diagnostic(
+                    target=target, value=aggregator
+                ).text
                 raise PDLRuntimeError(
                     msg,
                     loc=loc,
