@@ -4,5 +4,8 @@ $ exit: 1
 (empty)
 
 --- stderr ---
-prog.pdl:2:1 - three should be of type {'anyOf': [{'$ref': '#/$defs/OptionalInt'}, {'$ref': '#/$defs/RetryConfiguration'}], 'default': None, 'description': 'The maximum number of times to retry when an error occurs within a block.\n    ', 'title': 'Retry'}
+prog.pdl:2:1 - `retry:` should be an integer or a mapping, but `three` is a string
   in retry
+
+  As a mapping, `retry:` takes the keys `tries`, `exceptions`, `delay`,
+  `max_delay`, `backoff` or `jitter`.

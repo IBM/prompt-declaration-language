@@ -4,5 +4,7 @@ $ exit: 1
 (empty)
 
 --- stderr ---
-prog.pdl:2:1 - result should be a list
+prog.pdl:2:1 - `contribute:` should be a list, but `result` is a string
   in contribute
+
+  help: put the value in a list: contribute: [result]

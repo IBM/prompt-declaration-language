@@ -183,16 +183,14 @@ def test_the_path_line_sits_under_the_header_not_under_the_body():
     )
 
 
-def test_a_one_statement_message_keeps_its_quoted_value_whole():
-    """A schema message quotes `str(data)`, and a block scalar brings newlines.
-
-    Splitting after the first line would put `  in contribute` between `first`
-    and `second`, inside the value being quoted.
-    """
+def test_a_block_scalar_is_not_quoted_into_the_header():
+    """A schema message names the shape of a value it cannot quote on one line,
+    so a block scalar's newlines never land in the header."""
     with pytest.raises(PDLParseError) as exc:
         parse_str("text: hi\ncontribute: |\n  first\n  second\n")
     assert exc.value.message == [
-        "<program>:2:1 - first\nsecond\n should be a list\n  in contribute"
+        "<program>:2:1 - `contribute:` should be a list, but it is a string"
+        "\n  in contribute"
     ]
 
 

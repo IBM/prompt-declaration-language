@@ -11,6 +11,7 @@ from .pdl_diagnostics import (
     ORIGIN_PROGRAM,
     Diagnostic,
     duplicate_key_diagnostic,
+    schema_rejected_diagnostic,
     source_read_diagnostic,
     undecodable_diagnostic,
     yaml_diagnostic,
@@ -19,8 +20,10 @@ from .pdl_location_utils import (
     UNNAMED_SOURCE,
     DuplicateKeyError,
     SourceMark,
+    append,
     is_unnamed,
     load_with_marks,
+    located_message,
     program_location,
     register_source,
 )
@@ -367,6 +370,8 @@ def parse_dict(pdl_dict: dict[str, Any], loc: PdlLocationType | None = None) -> 
             loc = empty_block_location
         errors = analyze_errors(defs, defs["Program"], pdl_dict, loc)
         if errors == []:
+            errors = _located_by_validator(exc, pdl_dict, loc)
+        if errors == []:
             # `<program>` and `<program:...>` are names, not files: telling the
             # user that "the file PDL <program>" is wrong sends them looking
             # for a path that does not exist.
@@ -376,6 +381,75 @@ def parse_dict(pdl_dict: dict[str, Any], loc: PdlLocationType | None = None) -> 
                 errors = [f"The file PDL {loc.file} does not respect the schema."]
         raise PDLParseError(errors) from exc
     return prog
+
+
+def _deepest_data_path(node: Any, segments: tuple[Any, ...]) -> tuple[list[str], Any]:
+    """The longest path into `node` that `segments` spells, skipping the rest.
+
+    A pydantic error location mixes data keys with the names of the union
+    branches it tried, and for a block the branch name can also be a key of the
+    data: the root's `text` branch is spelled `text`, like the `text:` field.
+    So every segment may be consumed or skipped, the longest match wins, and a
+    tie goes to the reading that skipped the earlier segment, since the branch
+    name comes first.
+    """
+    if not segments:
+        return [], node
+    head, rest = segments[0], segments[1:]
+    skipped = _deepest_data_path(node, rest)
+    consumed: tuple[list[str], Any] | None = None
+    if isinstance(node, dict) and head in node:
+        inner, leaf = _deepest_data_path(node[head], rest)
+        consumed = ([str(head)] + inner, leaf)
+    elif isinstance(node, list) and isinstance(head, int) and 0 <= head < len(node):
+        inner, leaf = _deepest_data_path(node[head], rest)
+        consumed = ([f"[{head}]"] + inner, leaf)
+    if consumed is not None and len(consumed[0]) > len(skipped[0]):
+        return consumed
+    return skipped
+
+
+def _located_by_validator(
+    exc: ValidationError, pdl_dict: Any, loc: PdlLocationType
+) -> list[str]:
+    """Locate a rejection the schema analyzer could not, from pydantic's errors.
+
+    The JSON Schema is looser than the model at a few `TypeVar` fields --
+    `retry: {exceptions: 5}` passes every schema check and fails validation --
+    so `analyze_errors` finds nothing to say. pydantic's errors carry a path
+    into the data, interleaved with the union branches it tried; the path is
+    walked against the data, and the deepest places reached are reported, one
+    message each, quoting the validator's reasons.
+    """
+    reached: dict[tuple[str, ...], tuple[Any, list[str]]] = {}
+    for error in exc.errors():
+        path, node = _deepest_data_path(pdl_dict, tuple(error.get("loc", ())))
+        if not path:
+            continue
+        _, reasons = reached.setdefault(tuple(path), (node, []))
+        message = str(error.get("msg", "")).strip()
+        # The `LocalizedExpression` alternative is the parsed form of an
+        # expression; "should be a valid string" beside it already covers it.
+        if message and "LocalizedExpression" not in message and message not in reasons:
+            reasons.append(message)
+    deepest = [
+        p
+        for p in reached
+        if not any(len(q) > len(p) and q[: len(p)] == p for q in reached)
+    ]
+    messages = []
+    for key in sorted(deepest):
+        value, reasons = reached[key]
+        nloc = loc
+        for segment in key:
+            nloc = append(nloc, segment)
+        diag = schema_rejected_diagnostic(
+            field_name=None if key[-1].startswith("[") else key[-1],
+            value=value,
+            reasons=reasons[:3],
+        )
+        messages.append(located_message(nloc, diag.text))
+    return messages
 
 
 # def set_program_location(prog: Program, pdl_str: str, file_name: str = ""):
