@@ -70,6 +70,8 @@ class Span:
     col: int | None = None
     label: str = ""
     primary: bool = False
+    end_col: int | None = None
+    """One past the last column of a range; the caret then spans it, `^^^`."""
 
 
 @dataclass(frozen=True)
@@ -328,7 +330,13 @@ def _excerpt(diag: Diagnostic) -> list[str]:
             text, col = _clip(src[span.line - 1].replace("\t", " "), span.col)
         out.append(f"{_row(span.line).rjust(width)} | {text}".rstrip())
         if col is not None and col >= 1:
-            caret = " " * width + " | " + " " * display_width(text[: col - 1]) + "^"
+            marks = 1
+            if span.end_col is not None and span.col is not None:
+                # The range moves with the clip, and stops at the clipped text.
+                marks = max(min(span.end_col - span.col, len(text) - col + 1), 1)
+            caret = (
+                " " * width + " | " + " " * display_width(text[: col - 1]) + "^" * marks
+            )
             if span.label:
                 caret += " " + span.label
             out.append(caret.rstrip())
@@ -2091,3 +2099,105 @@ def parser_not_implemented_diagnostic() -> Diagnostic:
         message="`parser:` with a `pdl:` sub-program is not implemented",
         suggestions=[Suggestion(f"{_PARSER_KINDS}, or parse the output in `code:`.")],
     )
+
+
+# --------------------------------------------------------------------------
+# `code:` blocks: E-CODE-001, E-CODE-002, E-CODE-003
+# --------------------------------------------------------------------------
+#
+# The block's own source is shown in `code:N` rows: a bare `N |` would read as
+# a line of the `.pdl` file. The location -- the block's `code` key -- is added
+# by `located_message` when the error is printed.
+
+_CODE_GUTTER = "code"
+_DETAIL_MAX = 300
+"""About four wrapped lines of an exception's text, when it is too long for
+the header."""
+_HEADER_DETAIL_MAX = 60
+
+
+def code_raised_diagnostic(  # pylint: disable=too-many-arguments
+    *,
+    error: str,
+    detail: str,
+    code: str,
+    line: int | None = None,
+    col: int | None = None,
+    end_col: int | None = None,
+    label: str = "",
+    notes: Sequence[str] = (),
+    help_text: str = "",
+) -> Diagnostic:
+    """E-CODE-001. Python code in a `code:` block raised, or did not compile.
+
+    `error` is the exception type; `detail` its text. A short one-line detail
+    goes on the header; anything longer becomes a paragraph of at most
+    `_DETAIL_MAX` characters, so that a message from user code cannot become a
+    wall.
+    """
+    first = detail.split("\n", 1)[0]
+    rule = ""
+    if detail and first == detail and len(first) <= _HEADER_DETAIL_MAX:
+        message = f"{error}: {detail}"
+    else:
+        message = error
+        rule = " ".join(detail.split())
+        if len(rule) > _DETAIL_MAX:
+            rule = rule[:_DETAIL_MAX].rstrip() + " ..."
+    diag = Diagnostic(
+        code="E-CODE-001",
+        message=message,
+        gutter=_CODE_GUTTER,
+        notes=[Note("note", note) for note in notes],
+        suggestions=[Suggestion(help_text)] if help_text else [],
+    )
+    if rule:
+        diag.notes.insert(0, Note("rule", rule))
+    if line is not None:
+        diag.spans = [
+            Span(line=line, col=col, end_col=end_col, label=label, primary=True)
+        ]
+        diag.source = code
+    return diag
+
+
+def code_missing_result_diagnostic(
+    *, assigned: Sequence[str], printed: str | None
+) -> Diagnostic:
+    """E-CODE-002. The code ran, and never assigned `result`, the block's value.
+
+    `assigned` are the names the code did bind, in the order it bound them.
+    `printed` is the argument of the block's one `print(...)`, when it has one:
+    the likeliest value the author meant to return.
+    """
+    suggestion: Suggestion | None = None
+    if not assigned and printed is not None:
+        suggestion = Suggestion(
+            "assign the value instead of printing it:", f"result = {printed}"
+        )
+    elif len(assigned) == 1:
+        suggestion = Suggestion(
+            f"assign `{assigned[0]}` to `result`:", f"result = {assigned[0]}"
+        )
+    elif assigned:
+        near = difflib.get_close_matches("result", list(assigned), n=1, cutoff=0.6)
+        if near:
+            suggestion = Suggestion(f"did you mean `result` instead of `{near[0]}`?")
+    return Diagnostic(
+        code="E-CODE-002",
+        message="code block finished without assigning `result`",
+        suggestions=[suggestion] if suggestion is not None else [],
+    )
+
+
+def command_failed_diagnostic(*, command: str, status: int) -> Diagnostic:
+    """E-CODE-003. Its standard error was already printed, just above."""
+    return Diagnostic(
+        code="E-CODE-003",
+        message=f"command `{command}` exited with status {status}",
+    )
+
+
+def command_not_found_diagnostic(*, command: str) -> Diagnostic:
+    """E-CODE-003. `lang: command` names a program that is not on the `PATH`."""
+    return Diagnostic(code="E-CODE-003", message=f"command not found: `{command}`")

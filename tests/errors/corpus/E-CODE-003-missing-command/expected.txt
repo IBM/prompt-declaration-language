@@ -4,4 +4,4 @@ $ exit: 1
 (empty)
 
 --- stderr ---
-prog.pdl:1:1 - Shell Code error: FileNotFoundError(2, 'No such file or directory')
+prog.pdl:1:1 - command not found: `nosuchcommand_xyz`
