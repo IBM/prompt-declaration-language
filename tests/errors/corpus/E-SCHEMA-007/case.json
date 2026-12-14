@@ -1,5 +1,5 @@
 {
   "id": "E-SCHEMA-007",
-  "title": "dict fails every block union branch",
+  "title": "a mapping that names no kind of block",
   "expect_exit": 1
 }

@@ -9,3 +9,5 @@ prog.pdl:2:5 - cannot include `sub/included.pdl`: it is not a valid PDL program
 
 sub/included.pdl:2:1 - Field not allowed: descrption
   in descrption
+
+  help: did you mean `description:` instead of `descrption:`?

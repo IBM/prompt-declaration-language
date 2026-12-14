@@ -4,5 +4,17 @@ $ exit: 1
 (empty)
 
 --- stderr ---
-prog.pdl:3:5 - {'foo': 'bar'} should be of type: {'oneOf': [{'$ref': '#/$defs/ExpressionBlock'}, {'$ref': '#/$defs/FunctionBlock'}, {'$ref': '#/$defs/CallBlock'}, {'$ref': '#/$defs/ModelBlockType'}, {'$ref': '#/$defs/CodeBlockType'}, {'$ref': '#/$defs/GetBlock'}, {'$ref': '#/$defs/DataBlock'}, {'$ref': '#/$defs/MessageBlock'}, {'$ref': '#/$defs/ReadBlock'}, {'$ref': '#/$defs/FactorBlock'}, {'$ref': '#/$defs/AggregatorBlock'}, {'$ref': '#/$defs/ErrorBlock'}, {'$ref': '#/$defs/EmptyBlock'}, {'$ref': '#/$defs/SequenceBlock'}, {'$ref': '#/$defs/TextBlock'}, {'$ref': '#/$defs/LastOfBlock'}, {'$ref': '#/$defs/ArrayBlock'}, {'$ref': '#/$defs/ObjectBlock'}, {'$ref': '#/$defs/IfBlock'}, {'$ref': '#/$defs/MatchBlock'}, {'$ref': '#/$defs/RepeatBlock'}, {'$ref': '#/$defs/MapBlock'}, {'$ref': '#/$defs/IncludeBlock'}, {'$ref': '#/$defs/ImportBlock'}]}
+prog.pdl:3:5 - this is not a PDL block: nothing here says what it does
   in text[1]
+
+3 |   - foo: bar
+  |     ^ `foo` does not name a block kind
+
+  Every block is named by the one field that says what it does. This mapping
+  has none of them: `model`, `code`, `text`, `data`, `call`, `if`, `repeat`,
+  `read`, `get`, `function`, `include`, `import`, `array`, `object`, `lastOf`,
+  `sequence`, `match`, `map`, `content`, `args`, `factor`, `aggregator`,
+  `platform` or `processor`.
+
+  help: if this item is meant to produce the value `{foo: bar}`, write it as
+        - data: {foo: bar}

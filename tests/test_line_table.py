@@ -12,14 +12,24 @@ def do_test(t, capsys):
     assert set(output) == set(t["errors"])
 
 
+# `{description, texts}` names no kind of block. Before the analyzer used the
+# block discriminator, `description` (shared by every block) made the function
+# block win a field count, and this program was told it lacked `function:` and
+# `return:`.
 line = {
     "file": "tests/data/line/hello.pdl",
     "errors": [
         "",
-        "tests/data/line/hello.pdl:1:1 - Missing required field: return",
-        "tests/data/line/hello.pdl:1:1 - Missing required field: function",
-        "tests/data/line/hello.pdl:2:1 - Field not allowed: texts",
-        "  in texts",
+        "tests/data/line/hello.pdl:2:1 - this is not a PDL block: nothing here "
+        "says what it does",
+        "2 | texts:",
+        "  | ^ `texts` does not name a block kind",
+        "  Every block is named by the one field that says what it does. This mapping",
+        "  has none of them: `model`, `code`, `text`, `data`, `call`, `if`, `repeat`,",
+        "  `read`, `get`, `function`, `include`, `import`, `array`, `object`, `lastOf`,",
+        "  `sequence`, `match`, `map`, `content`, `args`, `factor`, `aggregator`,",
+        "  `platform` or `processor`.",
+        "  help: did you mean `text:` instead of `texts:`?",
     ],
 }
 
@@ -34,6 +44,8 @@ line1 = {
         "",
         "tests/data/line/hello1.pdl:7:7 - Field not allowed: num_iterations",
         "  in text[2].num_iterations",
+        # The candidates are the fields of the block the key is written on.
+        "  help: did you mean `maxIterations:` instead of `num_iterations:`?",
     ],
 }
 
@@ -61,10 +73,23 @@ line4 = {
     "file": "tests/data/line/hello4.pdl",
     "errors": [
         "",
-        "tests/data/line/hello4.pdl:5:7 - Missing required field: repeat",
+        "tests/data/line/hello4.pdl:5:7 - this is not a PDL block: nothing here "
+        "says what it does",
         "  in text[2]",
-        "tests/data/line/hello4.pdl:5:7 - Field not allowed: repeats",
-        "  in text[2].repeats",
+        "5 |     - repeats:",
+        "  |       ^ `repeats` does not name a block kind",
+        "...",
+        "7 |       maxIterations: 3",
+        "  |       ^ `maxIterations` does not name a block kind",
+        "  Every block is named by the one field that says what it does. This mapping",
+        "  has none of them: `model`, `code`, `text`, `data`, `call`, `if`, `repeat`,",
+        "  `read`, `get`, `function`, `include`, `import`, `array`, `object`, `lastOf`,",
+        "  `sequence`, `match`, `map`, `content`, `args`, `factor`, `aggregator`,",
+        "  `platform` or `processor`.",
+        "  note: `repeats` is not a field any block accepts.",
+        "  note: `maxIterations` is a field of `repeat` or `map` blocks, so the block",
+        "        kind is what is missing.",
+        "  help: did you mean `repeat:` instead of `repeats:`?",
     ],
 }
 
@@ -79,6 +104,7 @@ line7 = {
         "",
         "tests/data/line/hello7.pdl:4:3 - Field not allowed: lans",
         "  in text[1].lans",
+        "  help: did you mean `lang:` instead of `lans:`?",
     ],
 }
 
@@ -91,10 +117,24 @@ line8 = {
     "file": "tests/data/line/hello8.pdl",
     "errors": [
         "",
-        "tests/data/line/hello8.pdl:4:3 - Missing required field: code",
+        # `lang:` alone does not make a code block -- `code:` does -- so
+        # neither key of this item names a kind.
+        "tests/data/line/hello8.pdl:4:3 - this is not a PDL block: nothing here "
+        "says what it does",
         "  in text[1]",
-        "tests/data/line/hello8.pdl:5:3 - Field not allowed: codea",
-        "  in text[1].codea",
+        "4 | - lang: python",
+        "  |   ^ `lang` does not name a block kind",
+        "5 |   codea: |",
+        "  |   ^ `codea` does not name a block kind",
+        "  Every block is named by the one field that says what it does. This mapping",
+        "  has none of them: `model`, `code`, `text`, `data`, `call`, `if`, `repeat`,",
+        "  `read`, `get`, `function`, `include`, `import`, `array`, `object`, `lastOf`,",
+        "  `sequence`, `match`, `map`, `content`, `args`, `factor`, `aggregator`,",
+        "  `platform` or `processor`.",
+        "  note: `codea` is not a field any block accepts.",
+        "  note: `lang` is a field of `code` blocks, so the block kind is what is",
+        "        missing.",
+        "  help: did you mean `code:` instead of `codea:`?",
     ],
 }
 
@@ -138,6 +178,7 @@ line11 = {
         "",
         "tests/data/line/hello11.pdl:7:3 - Field not allowed: defss",
         "  in text[1].defss",
+        "  help: did you mean `defs:` instead of `defss:`?",
     ],
 }
 
@@ -423,8 +464,8 @@ line31 = {
     "file": "tests/data/line/hello31.pdl",
     "errors": [
         "",
-        "tests/data/line/hello31.pdl:1:1 - Missing required field: function",
-        "tests/data/line/hello31.pdl:1:1 - Missing required field: return",
+        # The program itself is an empty block with `defs:`; it used to be
+        # told it lacked `function:` and `return:` as well.
         "tests/data/line/hello31.pdl:9:7 - Field not allowed: show_result",
         "  in defs.get_current_weather.return.show_result",
     ],

@@ -25,6 +25,16 @@ def error(raw_data, assertion):
             assert set(errors) == set(assertion)
 
 
+RULE = [
+    "  Every block is named by the one field that says what it does. This mapping",
+    "  has none of them: `model`, `code`, `text`, `data`, `call`, `if`, `repeat`,",
+    "  `read`, `get`, `function`, `include`, `import`, `array`, `object`, `lastOf`,",
+    "  `sequence`, `match`, `map`, `content`, `args`, `factor`, `aggregator`,",
+    "  `platform` or `processor`.",
+]
+"""The rule paragraph of the diagnostic for a mapping that names no block."""
+
+
 error1 = {
     "description": "Hello world!",
     "texts": ["Hello, world!\n", "This is your first prompt descriptor!\n"],
@@ -35,9 +45,12 @@ def test_error1():
     error(
         error1,
         [
-            "line 0 - Missing required field: return",
-            "line 0 - Missing required field: function",
-            "line 0 - Field not allowed: texts\n  in texts",
+            # A dict has no source, so there is no excerpt: the rule and the
+            # help carry the diagnostic on their own.
+            "line 0 - this is not a PDL block: nothing here says what it does\n"
+            "\n"
+            + "\n".join(RULE)
+            + "\n\n  help: did you mean `text:` instead of `texts:`?",
         ],
     )
 
@@ -63,7 +76,8 @@ def test_error2():
     error(
         error2,
         [
-            "line 0 - Field not allowed: parameterss\n  in text[1].parameterss",
+            "line 0 - Field not allowed: parameterss\n  in text[1].parameterss"
+            "\n\n  help: did you mean `parameters:` instead of `parameterss:`?",
         ],
     )
 
@@ -140,7 +154,8 @@ def test_error5():
     error(
         error5,
         [
-            "line 0 - Field not allowed: lans\n  in text[1].lans",
+            "line 0 - Field not allowed: lans\n  in text[1].lans"
+            "\n\n  help: did you mean `lang:` instead of `lans:`?",
         ],
     )
 

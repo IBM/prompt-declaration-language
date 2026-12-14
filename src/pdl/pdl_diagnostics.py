@@ -35,7 +35,7 @@ import textwrap
 import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any, Mapping, Sequence
 
 import yaml
 
@@ -1337,6 +1337,351 @@ def model_defaults_diagnostic(  # pylint: disable=too-many-arguments
             Suggestion(
                 _DEFAULTS_ADVICE.get(reason, _DEFAULTS_ADVICE["value-not-a-table"]),
                 _defaults_example(pattern, value, origin, reason),
+            )
+        ],
+    )
+
+
+# --------------------------------------------------------------------------
+# Schema unions: E-SCHEMA-001/002 near misses, E-SCHEMA-005, -006, -007, -008
+#
+# `pdl_schema_error_analyzer` decides *which* branch of a union a mapping was
+# meant as; these builders say what is wrong with it once it has. They take
+# PDL's vocabulary -- the block-selecting fields, the fields every block
+# shares -- as arguments, because this module imports nothing from PDL.
+# --------------------------------------------------------------------------
+
+_NEAR_MISS_CUTOFF = 0.7
+"""`difflib` cutoff, the same one `_near_miss` and `_missing_program` use."""
+
+_VALUE_MAX = 40
+"""Longest value a suggestion quotes inline. A suggestion the user is meant to
+type has to fit on the line it is printed on."""
+
+_BLOCK_KIND_RULE = (
+    "Every block is named by the one field that says what it does. This mapping "
+    "has none of them: {names}."
+)
+
+_NOT_A_BLOCK = "this is not a PDL block: nothing here says what it does"
+
+_NOT_A_FIELD = "{names} {verb} not {noun} any block accepts."
+
+_FIELD_OF_KINDS = (
+    "`{name}` is a field of {kinds} blocks, so the block kind is what is missing."
+)
+
+_DID_YOU_MEAN = "did you mean `{meant}:` instead of `{written}:`?"
+"""The one spelling of a near-miss field correction, shared by E-SCHEMA-007,
+which says it about a mapping that names no block at all, and
+`field_not_allowed_diagnostic`, which says it about a key on a block that is
+otherwise fine."""
+
+_FIELD_NOT_ALLOWED = "Field not allowed: {field}"
+
+_CONTRIBUTE_RULE = (
+    "A `contribute` entry is either `result` or `context`, written as a bare list "
+    "item, or a mapping with a single key naming where to contribute."
+)
+
+
+def _oxford(names: Sequence[Any], conjunction: str = "or") -> str:
+    """``\\`a\\`, \\`b\\` or \\`c\\```, from an ordered sequence and never a set.
+
+    The list is part of a diagnostic, so its order has to be a property of the
+    program rather than of `PYTHONHASHSEED`.
+    """
+    quoted = [f"`{name}`" for name in names]
+    if not quoted:
+        return ""
+    if len(quoted) == 1:
+        return quoted[0]
+    return ", ".join(quoted[:-1]) + f" {conjunction} " + quoted[-1]
+
+
+def prefer(names: Sequence[str], preference: Sequence[str]) -> list[str]:
+    """`names` in `preference` order, with anything unlisted kept at the end.
+
+    A diagnostic that lists PDL's own vocabulary wants the common words first,
+    and a hand-written list rots the moment a field is added to `pdl_ast`.
+    Deriving the membership and preferring the order gets both: a new field
+    appears at the end of the list on the day it is added.
+    """
+    listed = [p for p in preference if p in names]
+    return listed + [n for n in names if n not in preference]
+
+
+def _first_near_miss(
+    names: Sequence[str], pool: Sequence[str]
+) -> tuple[str, str] | None:
+    """The first ``(written, meant)`` pair in `names` with a plausible correction."""
+    for name in names:
+        close = difflib.get_close_matches(
+            name, list(pool), n=1, cutoff=_NEAR_MISS_CUTOFF
+        )
+        if close:
+            return name, close[0]
+    return None
+
+
+def _flow_value(value: Any) -> str:
+    """A value as one line of YAML flow style, or `""` if it is too long to show."""
+    try:
+        dumped = yaml.safe_dump(
+            value, default_flow_style=True, width=10**6, sort_keys=False
+        ).strip()
+    except yaml.YAMLError:
+        return ""
+    if dumped.endswith("\n..."):
+        dumped = dumped[: -len("\n...")]
+    if "\n" in dumped or len(dumped) > _VALUE_MAX:
+        return ""
+    return dumped
+
+
+def _scalar_text(value: Any) -> str:
+    """A scalar as the user wrote it, without JSON's quotes around a string."""
+    if isinstance(value, str):
+        return value
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    return _yaml_scalar(value)
+
+
+def _caret(line: int | None, col: int | None, source: str | None) -> list[Span]:
+    """One unlabelled primary span, or none when there is nothing to point into."""
+    if line is None or source is None or not 1 <= line <= len(source.split("\n")):
+        return []
+    return [Span(line=line, col=col, primary=True)]
+
+
+def no_block_kind_diagnostic(  # pylint: disable=too-many-arguments
+    *,
+    value: Any,
+    unrecognised: Sequence[tuple[str, int | None, int | None]],
+    kind_fields: Sequence[str],
+    near_miss_pool: Sequence[str],
+    in_list: bool,
+    source: str | None,
+    known_fields: Mapping[str, Sequence[str]] | None = None,
+) -> Diagnostic:
+    """E-SCHEMA-007. A mapping that names no kind of block.
+
+    This used to print the block union itself: a single line of two dozen raw
+    `$ref`s. It now says the rule (a block is named by the field that says what
+    it does), shows which of the user's own keys broke it, and lists the words
+    that would have worked. The list is not truncated: "one of `model`, `code`,
+    ..." leaves a reader who wanted the last one with nowhere to go.
+
+    `unrecognised` is in document order and carries each key's own mark, so the
+    caret lands on the key rather than on the block. At most the first two are
+    annotated, which is what `_excerpt` shows.
+
+    `known_fields` maps every field some block accepts to the kinds that accept
+    it, so that `input:` beside a misspelt `model:` is reported as the model
+    block's field rather than as a name no block takes.
+    """
+    keys = [key for key, _, _ in unrecognised]
+    spans = [
+        Span(
+            line=line,
+            col=col,
+            label=f"`{key}` does not name a block kind",
+            primary=i == 0,
+        )
+        for i, (key, line, col) in enumerate(unrecognised)
+        if line is not None
+    ][:2]
+    if source is not None:
+        height = len(source.split("\n"))
+        spans = [s for s in spans if 1 <= s.line <= height]
+
+    notes = [Note("rule", _BLOCK_KIND_RULE.format(names=_oxford(kind_fields)))]
+    known = known_fields or {}
+    unknown = [key for key in keys if key not in known]
+    if len(keys) > 1 and unknown:
+        plural = len(unknown) > 1
+        notes.append(
+            Note(
+                "note",
+                _NOT_A_FIELD.format(
+                    names=_oxford(unknown, "and"),
+                    verb="are" if plural else "is",
+                    noun="fields" if plural else "a field",
+                ),
+            )
+        )
+    for key in keys:
+        if known.get(key):
+            kinds = "several kinds of" if len(known[key]) > 3 else _oxford(known[key])
+            notes.append(Note("note", _FIELD_OF_KINDS.format(name=key, kinds=kinds)))
+
+    near = _first_near_miss(keys, near_miss_pool)
+    if near is not None:
+        written, meant = near
+        suggestion = Suggestion(_DID_YOU_MEAN.format(meant=meant, written=written))
+    else:
+        suggestion = _data_block_suggestion(value, in_list)
+
+    return Diagnostic(
+        code="E-SCHEMA-007",
+        message=_NOT_A_BLOCK,
+        # No `file` and no `block_path`: `located_message` adds the header
+        # prefix and the `  in <path>` line at the call site, from the location
+        # the analyzer is walking. Setting them here would print both twice.
+        spans=spans,
+        source=source,
+        notes=notes,
+        suggestions=[suggestion],
+    )
+
+
+def _data_block_suggestion(value: Any, in_list: bool) -> Suggestion:
+    """The edit that turns a mapping the user meant as a value into a block.
+
+    `data:` is the block whose job is to be a value, so this is the one
+    rewriting that cannot change what the program means. Dropping the `- `
+    instead -- making the mapping a field of the enclosing block -- would turn a
+    list item into a YAML error.
+    """
+    flow = _flow_value(value)
+    subject = "item" if in_list else "block"
+    if not flow:
+        return Suggestion(
+            f"if this {subject} is meant to produce a value rather than run a "
+            "block, put it under a `data:` key."
+        )
+    return Suggestion(
+        f"if this {subject} is meant to produce the value `{flow}`, write it as",
+        replacement=("- " if in_list else "") + f"data: {flow}",
+    )
+
+
+def field_not_allowed_diagnostic(
+    *, written: str, candidates: Sequence[str]
+) -> Diagnostic:
+    """E-SCHEMA-001 and E-SCHEMA-002: a key the mapping it is written in does not take.
+
+    The message is unchanged; the addition is the `help:` line for a near miss.
+    `candidates` is the field names the correction may be drawn from, in a
+    stable order -- `difflib` breaks ties by position. The caller supplies it
+    already filtered, and an empty sequence means "do not guess": only the
+    analyzer knows whether the schema it checked is the one the user meant.
+    """
+    close = difflib.get_close_matches(
+        written, list(candidates), n=1, cutoff=_NEAR_MISS_CUTOFF
+    )
+    return Diagnostic(
+        code="E-SCHEMA-001",
+        message=_FIELD_NOT_ALLOWED.format(field=written),
+        suggestions=(
+            [Suggestion(_DID_YOU_MEAN.format(meant=close[0], written=written))]
+            if close
+            else []
+        ),
+    )
+
+
+def unknown_tag_diagnostic(  # pylint: disable=too-many-arguments
+    *,
+    written: Any,
+    key: str,
+    headline: str,
+    rule: str,
+    known: Sequence[str],
+    line: int | None,
+    col: int | None,
+    source: str | None,
+) -> Diagnostic:
+    """E-SCHEMA-006. A discriminator whose value names no branch of its union.
+
+    `kind: totally-made-up`, `lang: ruby`, `platform: bedrock`. The only
+    suggestion is a near miss: there is no right answer to `lang: ruby`, and
+    "use one of the languages above" would restate the rule one line down.
+    """
+    shown = _scalar_text(written)
+    close = difflib.get_close_matches(shown, list(known), n=1, cutoff=_NEAR_MISS_CUTOFF)
+    return Diagnostic(
+        code="E-SCHEMA-006",
+        message=headline.format(value=shown, key=key),
+        spans=_caret(line, col, source),
+        source=source,
+        notes=[Note("rule", rule.format(names=_oxford(known, "and"), key=key))],
+        suggestions=(
+            [Suggestion(f"did you mean `{key}: {close[0]}`?")] if close else []
+        ),
+    )
+
+
+def scalar_value_diagnostic(  # pylint: disable=too-many-arguments
+    *,
+    value: Any,
+    field_name: str | None,
+    accepted: Sequence[Any],
+    line: int | None,
+    col: int | None,
+    source: str | None,
+) -> Diagnostic:
+    """E-SCHEMA-005. A scalar that is not one of the values its field accepts.
+
+    The caret carries no label: the mark PDL holds for a mapping entry is its
+    *key*, so the caret sits under the field name while the offending token is
+    the value beside it, and a label there would name the wrong word.
+    """
+    if field_name:
+        message = f"`{_scalar_text(value)}` is not a valid value for `{field_name}:`"
+        rule = f"`{field_name}:` accepts {_oxford(accepted)}."
+    else:
+        message = f"`{_scalar_text(value)}` is not a valid value here"
+        rule = f"This field accepts {_oxford(accepted)}."
+
+    close = difflib.get_close_matches(
+        _scalar_text(value),
+        [_scalar_text(a) for a in accepted],
+        n=1,
+        cutoff=_NEAR_MISS_CUTOFF,
+    )
+    if close and field_name:
+        suggestion = Suggestion(f"did you mean `{field_name}: {close[0]}`?")
+    elif close:
+        suggestion = Suggestion(f"did you mean `{close[0]}`?")
+    elif field_name:
+        suggestion = Suggestion(
+            f"remove `{field_name}:`, or use one of {_oxford(accepted)}."
+        )
+    else:
+        suggestion = Suggestion(f"use one of {_oxford(accepted)}.")
+
+    return Diagnostic(
+        code="E-SCHEMA-005",
+        message=message,
+        spans=_caret(line, col, source),
+        source=source,
+        notes=[Note("rule", rule)],
+        suggestions=[suggestion],
+    )
+
+
+def bare_contribute_target_diagnostic(keys: Sequence[str]) -> Diagnostic:
+    """E-SCHEMA-008. `contribute: [{result: 1}]`: a bare target written as a key.
+
+    Reporting the mapping's value instead ("`result:` should be a mapping")
+    sends the reader the wrong way; the key is the thing to say.
+    """
+    named = _oxford(keys, "and")
+    items = " then ".join(f"`- {k}`" for k in keys)
+    plural = len(keys) > 1
+    return Diagnostic(
+        code="E-SCHEMA-008",
+        message=f"{named} {'are' if plural else 'is'} written as "
+        f"{'mapping keys' if plural else 'a mapping key'}, but "
+        f"{'they take' if plural else 'it takes'} no value",
+        notes=[Note("rule", _CONTRIBUTE_RULE)],
+        suggestions=[
+            Suggestion(
+                f"write {items} as {'items' if plural else 'an item'} of the list."
             )
         ],
     )

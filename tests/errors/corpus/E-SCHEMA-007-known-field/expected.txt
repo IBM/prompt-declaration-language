@@ -4,7 +4,21 @@ $ exit: 1
 (empty)
 
 --- stderr ---
-prog.pdl:3:5 - Missing required field: model
+prog.pdl:3:5 - this is not a PDL block: nothing here says what it does
   in text[1]
-prog.pdl:3:5 - Field not allowed: modle
-  in text[1].modle
+
+3 |   - modle: ollama/granite
+  |     ^ `modle` does not name a block kind
+4 |     input: hello
+  |     ^ `input` does not name a block kind
+
+  Every block is named by the one field that says what it does. This mapping
+  has none of them: `model`, `code`, `text`, `data`, `call`, `if`, `repeat`,
+  `read`, `get`, `function`, `include`, `import`, `array`, `object`, `lastOf`,
+  `sequence`, `match`, `map`, `content`, `args`, `factor`, `aggregator`,
+  `platform` or `processor`.
+
+  note: `modle` is not a field any block accepts.
+  note: `input` is a field of `model` blocks, so the block kind is what is
+        missing.
+  help: did you mean `model:` instead of `modle:`?
