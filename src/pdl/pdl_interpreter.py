@@ -155,6 +155,7 @@ from .pdl_diagnostics import (
     for_lengths_diagnostic,
     for_not_a_list_diagnostic,
     parser_csv_limit_diagnostic,
+    parser_csv_quote_diagnostic,
     parser_failed_diagnostic,
     parser_group_diagnostic,
     parser_jsonl_diagnostic,
@@ -3538,6 +3539,36 @@ def _parse_failure(
     )
 
 
+def _csv_unclosed_quote(
+    text: Any, rows: list[list[str]]
+) -> tuple[int | None, int | None] | None:
+    """The line and column of a quoted field that is never closed, if there is one.
+
+    `csv.reader` reads such a field to the end of the text without a word, so
+    every line after the quote ends up inside it. `csv` is its own oracle here:
+    a sentinel appended on a new line starts a row of its own, unless the text
+    ends inside a quoted field, which swallows it too.
+
+    The field runs to the end of the text, and every `"` in it was written
+    doubled, so re-escaping its value finds the quote that opened it. The
+    position is checked against the text and left out when it does not match.
+    """
+    if not isinstance(text, str) or '"' not in text or not rows or not rows[-1]:
+        return None
+    try:
+        extended = list(csv.reader(StringIO(text + "\n_")))
+    except Exception:  # pylint: disable=broad-except
+        return None
+    if len(extended) != len(rows):
+        return None
+    raw = '"' + rows[-1][-1].replace('"', '""')
+    if not text.endswith(raw):
+        return None, None
+    offset = len(text) - len(raw)
+    line_start = text.rfind("\n", 0, offset) + 1
+    return text.count("\n", 0, offset) + 1, offset - line_start + 1
+
+
 def _compiled_regex(regex: str, loc: PdlLocationType | None) -> re.Pattern[str]:
     """Compile a parser's `regex:` before the output is read. E-PARSER-005.
 
@@ -3660,6 +3691,15 @@ def parse_result(  # noqa: C901
                 raise _parse_failure(
                     "`parser: csv`", text, loc, exc, "E-PARSER-004"
                 ) from exc
+            unclosed = _csv_unclosed_quote(text, result)
+            if unclosed is not None:
+                quote_line, quote_col = unclosed
+                raise _parser_error(
+                    parser_csv_quote_diagnostic(
+                        text=text, line=quote_line, col=quote_col
+                    ),
+                    loc,
+                )
         case PdlParser():
             # A declared branch of `ParserType`, so a program using it loads. It
             # used to be `assert False, "TODO"`: a traceback, and under

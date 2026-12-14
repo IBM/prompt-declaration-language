@@ -2038,6 +2038,23 @@ def parser_csv_limit_diagnostic(*, text: str, limit: int, line: int) -> Diagnost
     )
 
 
+def parser_csv_quote_diagnostic(
+    *, text: str, line: int | None, col: int | None
+) -> Diagnostic:
+    """E-PARSER-004. A quoted field that is never closed swallows the rest."""
+    return _output_diagnostic(
+        "E-PARSER-004",
+        "`parser: csv` found a quoted field that is never closed",
+        text=text,
+        line=line,
+        col=col,
+        label="this quote is never closed",
+        suggestions=[
+            Suggestion('add the closing `"`, or remove the opening one.'),
+        ],
+    )
+
+
 _UNCLOSED_GROUP = ("missing )", "unbalanced parenthesis")
 
 
