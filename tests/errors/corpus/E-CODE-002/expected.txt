@@ -4,6 +4,7 @@ $ exit: 1
 hi
 
 --- stderr ---
-prog.pdl:1:1 - Python Code error: Traceback (most recent call last):
-  ...
-AttributeError: 'types.SimpleNamespace' object has no attribute 'result'
+prog.pdl:2:1 - code block finished without assigning `result`
+  in code
+
+  help: assign the value instead of printing it: result = 'hi'

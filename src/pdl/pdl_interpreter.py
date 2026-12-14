@@ -1,6 +1,8 @@
 # pylint: disable=import-outside-toplevel
+import ast
 import builtins
 import csv
+import difflib
 import json
 import random
 import re
@@ -143,6 +145,10 @@ from .pdl_context import (
 )
 from .pdl_diagnostics import (
     Diagnostic,
+    code_missing_result_diagnostic,
+    code_raised_diagnostic,
+    command_failed_diagnostic,
+    command_not_found_diagnostic,
     parser_csv_limit_diagnostic,
     parser_failed_diagnostic,
     parser_group_diagnostic,
@@ -153,6 +159,7 @@ from .pdl_diagnostics import (
     parser_yaml_diagnostic,
     program_read_diagnostic,
     wrap,
+    wrong_type_diagnostic,
 )
 from .pdl_interpreter_state import InterpreterState, ScopeType
 from .pdl_lazy import PdlConst, PdlDict, PdlLazy, PdlList, lazy_apply
@@ -2510,7 +2517,7 @@ def process_call_code(
                 raise exc from exc
             except Exception as exc:
                 raise PDLRuntimeError(
-                    f"Shell Code error: {repr(exc)}",
+                    _command_error_text(exc, code_a),
                     loc=loc,
                     trace=block.model_copy(update={"args": code_a}),
                     source_exception=exc,
@@ -2527,6 +2534,17 @@ def process_call_code(
                         }
                     )
                 )
+            except _CodeBlockError as exc:
+                # The message already says what happened; it is about the code,
+                # so it is located at the `code` key.
+                raise PDLRuntimeError(
+                    exc.message,
+                    loc=append(loc, "code"),
+                    trace=block.model_copy(
+                        update={"code": code_s, "pdl__defsite": block.pdl__id}
+                    ),
+                    source_exception=exc,
+                ) from exc
             except PDLRuntimeExpressionError as exc:
                 raise PDLRuntimeError(
                     f"Python Code error: {exc.message}",
@@ -2588,7 +2606,7 @@ def process_call_code(
                 raise exc from exc
             except Exception as exc:
                 raise PDLRuntimeError(
-                    f"Shell Code error: {repr(exc)}",
+                    _command_error_text(exc, _command_args(code_s)),
                     loc=loc,
                     trace=block.model_copy(update={"code": code_s}),
                     source_exception=exc,
@@ -2679,19 +2697,235 @@ def process_call_code(
 __PDL_SESSION = types.SimpleNamespace()
 
 
+class _CodeBlockError(PDLRuntimeExpressionError):
+    """A Python `code:` block raised, or finished without assigning `result`.
+
+    `call_python` holds the evidence -- the code, the frames, the namespace --
+    but not the block's location, so `process_call_code` re-raises this at the
+    block's `code` key.
+    """
+
+
+# The name every `code:` block is compiled under. It is visible to user code
+# (a block that formats its own traceback sees it), so it must not change, and
+# it cannot tell one block's frames from another's: `_unit_code_objects` does.
+_CODE_BLOCK_FILENAME = "<code-block>"
+
+# Seeded by the interpreter, not by the user; the rest lives under `pdl_`.
+_PDL_INTERNAL_NAMES = ("stdlib", "PDL_SESSION")
+
+
+def _unit_code_objects(unit: types.CodeType) -> dict[int, types.CodeType]:
+    """Every code object compiled from one `code:` block, by identity.
+
+    Nested `def`s, lambdas and comprehensions are reachable from `co_consts`.
+    The values are kept alive by the dict, so the `id` keys cannot be reused.
+    """
+    objects = {id(unit): unit}
+    for const in unit.co_consts:
+        if isinstance(const, types.CodeType):
+            objects.update(_unit_code_objects(const))
+    return objects
+
+
+def _traced_frames(
+    exc: BaseException, unit: dict[int, types.CodeType]
+) -> list[tuple[traceback.FrameSummary, bool]]:
+    """The traceback, outermost first, each frame paired with "is it this block's?".
+
+    By code object, not file name: one block can call a function another block
+    defined (the `PDL_SESSION` idiom), and that frame carries the other block's
+    line numbers.
+    """
+    tbs: list[types.TracebackType] = []
+    tb = exc.__traceback__
+    while tb is not None:
+        tbs.append(tb)
+        tb = tb.tb_next
+    return [
+        (summary, id(entry.tb_frame.f_code) in unit)
+        for entry, summary in zip(tbs, traceback.extract_tb(exc.__traceback__))
+    ]
+
+
+def _char_column(line: str, offset: int | None) -> int | None:
+    """A frame's UTF-8 byte offset as a character offset into `line`."""
+    if offset is None:
+        return None
+    return len(line.encode("utf-8")[:offset].decode("utf-8", "replace"))
+
+
+def _safe_text(value: Any) -> str:
+    """`str(value)`, for an exception whose `__str__` may itself raise."""
+    try:
+        return str(value)
+    except Exception:  # pylint: disable=broad-except
+        return ""
+
+
+def _raised_inside_note(traced: list[tuple[traceback.FrameSummary, bool]]) -> str:
+    """Where the exception came from, when it was not this block's own code."""
+    if not traced or traced[-1][1] or not any(mine for _, mine in traced):
+        return ""
+    innermost = traced[-1][0]
+    if innermost.filename == _CODE_BLOCK_FILENAME:
+        return (
+            f"raised inside `{innermost.name}`, line {innermost.lineno} of "
+            "another `code:` block."
+        )
+    path = Path(innermost.filename)
+    if innermost.filename.startswith("<") or path.parent == Path(__file__).parent:
+        return ""
+    # No line number: it belongs to a library's source, and moves with its version.
+    return f"raised inside `{innermost.name}` in `{path.name}`."
+
+
+def _assigned_names(namespace: dict[str, Any], bound_before: set[str]) -> list[str]:
+    """The names the block's code bound, in the order it bound them."""
+    return [
+        name
+        for name, value in namespace.items()
+        if name not in bound_before
+        and name != "__builtins__"
+        and not name.startswith("_")
+        and not isinstance(value, types.ModuleType)
+    ]
+
+
+def _raised_help(exc: BaseException, candidates: list[str]) -> str:
+    """A `help:` only where it can be checked: a near-miss name, a missing module."""
+    name = getattr(exc, "name", None)
+    if not isinstance(name, str):
+        return ""
+    if isinstance(exc, ModuleNotFoundError):
+        return f"install `{name}` in the Python environment that runs `pdl`."
+    if isinstance(exc, NameError) and not isinstance(exc, UnboundLocalError):
+        pool = candidates + [n for n in dir(builtins) if not n.startswith("_")]
+        near = difflib.get_close_matches(name, pool, n=1, cutoff=0.7)
+        if near:
+            return f"did you mean `{near[0]}`?"
+    return ""
+
+
+def _raised_message(
+    exc: Exception,
+    code: Any,
+    unit: dict[int, types.CodeType],
+    candidates: list[str],
+) -> str:
+    """The message for a `code:` block that raised. Total by construction.
+
+    Its input is an arbitrary exception from user code, so the builder runs
+    under a catch: a thinner message is better than PDL's own error reported
+    as the user's.
+    """
+    try:
+        if not isinstance(code, (str, bytes)) and isinstance(exc, TypeError):
+            return wrong_type_diagnostic(
+                field_name="code", value=code, expected=["string"]
+            ).text
+        source = code if isinstance(code, str) else ""
+        if isinstance(exc, SyntaxError) and exc.filename == _CODE_BLOCK_FILENAME:
+            return code_raised_diagnostic(
+                error="code block has a syntax error",
+                detail=_safe_text(exc.msg),
+                code=source,
+                line=exc.lineno,
+                col=exc.offset,
+                end_col=getattr(exc, "end_offset", None),
+            ).text
+        traced = _traced_frames(exc, unit)
+        mine = [frame for frame, is_mine in traced if is_mine]
+        line = col = end_col = None
+        label = ""
+        if mine:
+            frame = mine[-1]
+            line = frame.lineno
+            lines = source.splitlines()
+            text = lines[line - 1] if line and 1 <= line <= len(lines) else ""
+            start = _char_column(text, getattr(frame, "colno", None))
+            end = _char_column(text, getattr(frame, "end_colno", None))
+            if start is not None:
+                col = start + 1
+                if end is not None and getattr(frame, "end_lineno", line) == line:
+                    end_col = end + 1
+            if frame.name != "<module>":
+                label = f"in `{frame.name}`"
+        note = _raised_inside_note(traced)
+        return code_raised_diagnostic(
+            error=f"code block raised {type(exc).__name__}",
+            detail=_safe_text(exc),
+            code=source,
+            line=line,
+            col=col,
+            end_col=end_col,
+            label=label,
+            notes=[note] if note else [],
+            help_text=_raised_help(exc, candidates),
+        ).text
+    except Exception:  # pylint: disable=broad-except
+        return f"code block raised {type(exc).__name__}"
+
+
+def _print_argument(code: str) -> str | None:
+    """The argument of the block's one top-level `print(x)`, if it has one."""
+    try:
+        tree = ast.parse(code)
+    except (SyntaxError, ValueError):
+        return None
+    calls = [
+        stmt.value
+        for stmt in tree.body
+        if isinstance(stmt, ast.Expr)
+        and isinstance(stmt.value, ast.Call)
+        and isinstance(stmt.value.func, ast.Name)
+        and stmt.value.func.id == "print"
+    ]
+    if len(calls) != 1 or len(calls[0].args) != 1 or calls[0].keywords:
+        return None
+    if isinstance(calls[0].args[0], ast.Starred):
+        return None
+    return ast.unparse(calls[0].args[0])
+
+
+def _user_scope_names(scope: ScopeType) -> list[str]:
+    """The PDL variables the code can use by name, without the interpreter's own."""
+    hidden = set(empty_scope) | set(_PDL_INTERNAL_NAMES)
+    return [
+        name
+        for name in scope
+        if name not in hidden and not name.startswith(("_", "pdl_"))
+    ]
+
+
 def call_python(code: str, scope: ScopeType, state: InterpreterState) -> PdlLazy[Any]:
     my_namespace = types.SimpleNamespace(PDL_SESSION=__PDL_SESSION, **scope)
+    bound_before = set(my_namespace.__dict__)
+    unit: types.CodeType | None = None
     sys.path.append(str(state.cwd))
     try:
-        c = compile(code, "<code-block>", "exec")
-        exec(c, my_namespace.__dict__)  # nosec B102
+        unit = compile(code, _CODE_BLOCK_FILENAME, "exec")
+        exec(unit, my_namespace.__dict__)  # nosec B102
         # [B102:exec_used] Use of exec detected.
         # This is the code that the user asked to execute. It can be executed in a docker container with the option `--sandbox`
     except KeyboardInterrupt as exc:
         raise exc from exc
     except Exception as exc:
-        message = traceback.format_exc()
-        raise PDLRuntimeExpressionError(message, source_exception=exc) from exc
+        message = _raised_message(
+            exc,
+            code,
+            {} if unit is None else _unit_code_objects(unit),
+            _assigned_names(my_namespace.__dict__, bound_before)
+            + _user_scope_names(scope),
+        )
+        raise _CodeBlockError(message, source_exception=exc) from exc
+    if not hasattr(my_namespace, "result"):
+        raise _CodeBlockError(
+            code_missing_result_diagnostic(
+                assigned=_assigned_names(my_namespace.__dict__, bound_before),
+                printed=_print_argument(code) if isinstance(code, str) else None,
+            ).text
+        )
     result = my_namespace.result
     sys.path.pop()
     return PdlConst(result)
@@ -2704,6 +2938,31 @@ def call_ipython(code: str, scope: ScopeType) -> Any:
         timeout=5,
     )
     return PdlConst(shell(code))
+
+
+class _CommandFailed(ValueError):
+    """A `lang: command` block exited non-zero. A `ValueError`, as it always was."""
+
+    def __init__(self, returncode: int):
+        super().__init__(f"command exited with non zero code: {returncode}")
+        self.returncode = returncode
+
+
+def _command_args(code: str) -> list[str] | None:
+    try:
+        return shlex.split(code)
+    except Exception:  # pylint: disable=broad-except
+        return None
+
+
+def _command_error_text(exc: BaseException, args: list[str] | None) -> str:
+    """What went wrong running a command, naming the command."""
+    command = args[0] if args else ""
+    if isinstance(exc, FileNotFoundError):
+        return command_not_found_diagnostic(command=exc.filename or command).text
+    if isinstance(exc, _CommandFailed):
+        return command_failed_diagnostic(command=command, status=exc.returncode).text
+    return f"command `{command}` raised {type(exc).__name__}: {_safe_text(exc)}"
 
 
 def call_command(code: str, code_a: list[str] | None) -> PdlLazy[str]:
@@ -2719,7 +2978,7 @@ def call_command(code: str, code_a: list[str] | None) -> PdlLazy[str]:
     if p.stderr != "":
         print(p.stderr, file=sys.stderr)
     if p.returncode != 0:
-        raise ValueError(f"command exited with non zero code: {p.returncode}")
+        raise _CommandFailed(p.returncode)
     output = p.stdout
     return PdlConst(output)
 

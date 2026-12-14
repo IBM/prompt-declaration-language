@@ -4,7 +4,8 @@ $ exit: 1
 (empty)
 
 --- stderr ---
-prog.pdl:1:1 - Python Code error: Traceback (most recent call last):
-  ...
-  File "<code-block>", line 1, in <module>
-ZeroDivisionError: division by zero
+prog.pdl:2:1 - code block raised ZeroDivisionError: division by zero
+  in code
+
+code:1 | result = 1/0
+       |          ^^^
