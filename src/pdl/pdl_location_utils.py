@@ -26,6 +26,7 @@ threading a parser handle through the ~40 functions that already thread `loc`.
 
 from __future__ import annotations
 
+import re
 import threading
 from dataclasses import dataclass
 from typing import Any, Iterator, Mapping, Sequence
@@ -574,6 +575,30 @@ def get_loc_string(loc: PdlLocationType) -> str:
     if loc.file == "":
         return "line " + str(loc.line) + col + " - "
     return loc.file + ":" + str(loc.line) + col + " - "
+
+
+def split_located(text: str, file: str) -> tuple[PdlLocationType, str] | None:
+    """Undo `get_loc_string` on the first line of a located message.
+
+    For a type error that already carries its own header: raising it under a
+    second one printed two headers for one fault. The returned location has an
+    empty path, because the `  in <path>` line is still in the message body.
+    `None` when the text was not headed for `file`.
+    """
+    head, newline, rest = text.partition("\n")
+    prefix = f"{file}:" if file else "line "
+    if not head.startswith(prefix):
+        return None
+    match = re.match(r"(\d+)(?::(\d+))? - ", head[len(prefix) :])
+    if match is None:
+        return None
+    loc = PdlLocationType(
+        path=[],
+        file=file,
+        line=int(match.group(1)),
+        col=int(match.group(2) or 0),
+    )
+    return loc, head[len(prefix) + match.end() :] + newline + rest
 
 
 def located_message(

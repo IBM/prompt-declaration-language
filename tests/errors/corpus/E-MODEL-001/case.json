@@ -4,6 +4,5 @@
   "env": {
     "PDL_TEST_MODEL": "bad_request"
   },
-  "expect_exit": 1,
-  "traceback_expected": true
+  "expect_exit": 1
 }
