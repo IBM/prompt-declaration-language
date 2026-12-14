@@ -22,6 +22,7 @@ from pdl.pdl_ast import (  # noqa: PLC2701
     _model_block_tag,
     empty_block_location,
 )
+from pdl.pdl_parser import PDLParseError, parse_str
 from pdl.pdl_schema_error_analyzer import (
     BLOCK_KIND_FIELDS,
     BLOCK_TAG_DEFS,
@@ -92,12 +93,12 @@ def test_every_selector_field_reaches_a_table_entry():
 
 
 def test_block_kind_fields_cover_pdl_ast():
-    """Every field that selects a kind is listed, except `program`, which selects
-    the error block the interpreter builds and nobody writes by hand."""
+    """Every field that selects a kind is a near-miss candidate, except
+    `program`, which selects the error block the interpreter builds and nobody
+    writes by hand."""
     expected = {field for field, _ in _BLOCK_KIND_OF_FIELD} - {"program"}
     assert set(BLOCK_KIND_FIELDS) == expected
     assert len(BLOCK_KIND_FIELDS) == len(set(BLOCK_KIND_FIELDS))
-    assert BLOCK_KIND_FIELDS[0] == "model"
 
 
 def test_near_miss_pool_is_ordered_and_excludes_bookkeeping():
@@ -246,3 +247,38 @@ def test_a_near_miss_is_offered(data, suggestion):
 def test_no_near_miss_where_it_would_be_a_guess(data):
     for error in block_errors(data):
         assert "help:" not in error, error
+
+
+# --------------------------------------------------------------------------
+# A mapping that names no kind of block
+# --------------------------------------------------------------------------
+
+
+def no_block_error(program: str, name: str) -> str:
+    # A name of its own per program: two texts under one name are "contested"
+    # in the source registry, and a contested source is not quoted.
+    with pytest.raises(PDLParseError) as exc:
+        parse_str(program, f"{name}.pdl")
+    [error] = exc.value.message
+    return error
+
+
+def test_a_lone_unknown_key_is_called_unknown():
+    """With one key and nothing else to say, the label says it."""
+    error = no_block_error("text:\n- foo: bar\n", "lone-unknown")
+    assert "^ `foo` is not a known field" in error
+    assert "note:" not in error
+
+
+def test_a_lone_known_key_is_named_with_its_block_kind():
+    error = no_block_error("text:\n- input: hello\n", "lone-known")
+    assert "^ `input` does not name a block kind" in error
+    assert "note: `input` is a field of `model` blocks" in error
+
+
+def test_only_the_first_key_is_underlined():
+    """The others are described in notes; the excerpt points at one place."""
+    error = no_block_error("text:\n- modle: m\n  input: hello\n", "two-keys")
+    assert error.count("^") == 1
+    assert "note: `modle` is not a field any block accepts." in error
+    assert "help: did you mean `model:` instead of `modle:`?" in error

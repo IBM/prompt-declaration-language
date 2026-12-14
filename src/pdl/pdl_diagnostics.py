@@ -1358,12 +1358,7 @@ _VALUE_MAX = 40
 """Longest value a suggestion quotes inline. A suggestion the user is meant to
 type has to fit on the line it is printed on."""
 
-_BLOCK_KIND_RULE = (
-    "Every block is named by the one field that says what it does. This mapping "
-    "has none of them: {names}."
-)
-
-_NOT_A_BLOCK = "this is not a PDL block: nothing here says what it does"
+_NOT_A_BLOCK = "this is not a PDL block"
 
 _NOT_A_FIELD = "{names} {verb} not {noun} any block accepts."
 
@@ -1397,18 +1392,6 @@ def _oxford(names: Sequence[Any], conjunction: str = "or") -> str:
     if len(quoted) == 1:
         return quoted[0]
     return ", ".join(quoted[:-1]) + f" {conjunction} " + quoted[-1]
-
-
-def prefer(names: Sequence[str], preference: Sequence[str]) -> list[str]:
-    """`names` in `preference` order, with anything unlisted kept at the end.
-
-    A diagnostic that lists PDL's own vocabulary wants the common words first,
-    and a hand-written list rots the moment a field is added to `pdl_ast`.
-    Deriving the membership and preferring the order gets both: a new field
-    appears at the end of the list on the day it is added.
-    """
-    listed = [p for p in preference if p in names]
-    return listed + [n for n in names if n not in preference]
 
 
 def _first_near_miss(
@@ -1461,7 +1444,6 @@ def no_block_kind_diagnostic(  # pylint: disable=too-many-arguments
     *,
     value: Any,
     unrecognised: Sequence[tuple[str, int | None, int | None]],
-    kind_fields: Sequence[str],
     near_miss_pool: Sequence[str],
     in_list: bool,
     source: str | None,
@@ -1470,36 +1452,32 @@ def no_block_kind_diagnostic(  # pylint: disable=too-many-arguments
     """E-SCHEMA-007. A mapping that names no kind of block.
 
     This used to print the block union itself: a single line of two dozen raw
-    `$ref`s. It now says the rule (a block is named by the field that says what
-    it does), shows which of the user's own keys broke it, and lists the words
-    that would have worked. The list is not truncated: "one of `model`, `code`,
-    ..." leaves a reader who wanted the last one with nowhere to go.
+    `$ref`s. It now points at the first of the user's own keys and says what to
+    do about it, and nothing more.
 
     `unrecognised` is in document order and carries each key's own mark, so the
-    caret lands on the key rather than on the block. At most the first two are
-    annotated, which is what `_excerpt` shows.
+    caret lands on the first key rather than on the block. The other keys are
+    described in notes. The label says a lone key is not a known field, because
+    then no note follows to say it.
 
     `known_fields` maps every field some block accepts to the kinds that accept
     it, so that `input:` beside a misspelt `model:` is reported as the model
     block's field rather than as a name no block takes.
     """
     keys = [key for key, _, _ in unrecognised]
-    spans = [
-        Span(
-            line=line,
-            col=col,
-            label=f"`{key}` does not name a block kind",
-            primary=i == 0,
-        )
-        for i, (key, line, col) in enumerate(unrecognised)
-        if line is not None
-    ][:2]
-    if source is not None:
-        height = len(source.split("\n"))
-        spans = [s for s in spans if 1 <= s.line <= height]
-
-    notes = [Note("rule", _BLOCK_KIND_RULE.format(names=_oxford(kind_fields)))]
     known = known_fields or {}
+    spans = []
+    located = [(k, line, col) for k, line, col in unrecognised if line is not None]
+    if located and source is not None:
+        key, line, col = located[0]
+        if 1 <= line <= len(source.split("\n")):
+            if len(keys) == 1 and key not in known:
+                label = f"`{key}` is not a known field"
+            else:
+                label = f"`{key}` does not name a block kind"
+            spans = [Span(line=line, col=col, label=label, primary=True)]
+
+    notes: list[Note] = []
     unknown = [key for key in keys if key not in known]
     if len(keys) > 1 and unknown:
         plural = len(unknown) > 1

@@ -20,7 +20,6 @@ from .pdl_diagnostics import (
     bare_contribute_target_diagnostic,
     field_not_allowed_diagnostic,
     no_block_kind_diagnostic,
-    prefer,
     scalar_value_diagnostic,
     unknown_tag_diagnostic,
 )
@@ -127,41 +126,13 @@ def match(ref_type, data):
 # --------------------------------------------------------------------------
 
 BLOCK_KIND_FIELDS: tuple[str, ...] = tuple(
-    prefer(
-        [field for field, _ in _BLOCK_KIND_OF_FIELD if field != "program"],
-        # Most-written first, because this list is read by someone who has just
-        # been told their mapping names no block. `program` is excluded above:
-        # it selects `ErrorBlock`, which the interpreter builds around a failed
-        # block and nobody writes by hand.
-        (
-            "model",
-            "code",
-            "text",
-            "data",
-            "call",
-            "if",
-            "repeat",
-            "read",
-            "get",
-            "function",
-            "include",
-            "import",
-            "array",
-            "object",
-            "lastOf",
-            "sequence",
-            "match",
-            "map",
-            "content",
-            "args",
-            "factor",
-            "aggregator",
-            "platform",
-            "processor",
-        ),
-    )
+    # `program` selects `ErrorBlock`, which the interpreter builds around a
+    # failed block and nobody writes by hand.
+    field
+    for field, _ in _BLOCK_KIND_OF_FIELD
+    if field != "program"
 )
-"""The fields that name a kind of block, in the order a diagnostic lists them."""
+"""The fields that name a kind of block."""
 
 
 BLOCK_TAG_DEFS: dict[str, str] = {
@@ -498,7 +469,6 @@ def _no_block_message(defs, data, unrecognised, loc: PdlLocationType) -> str:
     diag = no_block_kind_diagnostic(
         value=data,
         unrecognised=keys,
-        kind_fields=BLOCK_KIND_FIELDS,
         near_miss_pool=near_miss_pool(defs),
         in_list=bool(loc.path) and loc.path[-1].startswith("["),
         source=source_text(loc.file),

@@ -20,15 +20,9 @@ line = {
     "file": "tests/data/line/hello.pdl",
     "errors": [
         "",
-        "tests/data/line/hello.pdl:2:1 - this is not a PDL block: nothing here "
-        "says what it does",
+        "tests/data/line/hello.pdl:2:1 - this is not a PDL block",
         "2 | texts:",
-        "  | ^ `texts` does not name a block kind",
-        "  Every block is named by the one field that says what it does. This mapping",
-        "  has none of them: `model`, `code`, `text`, `data`, `call`, `if`, `repeat`,",
-        "  `read`, `get`, `function`, `include`, `import`, `array`, `object`, `lastOf`,",
-        "  `sequence`, `match`, `map`, `content`, `args`, `factor`, `aggregator`,",
-        "  `platform` or `processor`.",
+        "  | ^ `texts` is not a known field",
         "  help: did you mean `text:` instead of `texts:`?",
     ],
 }
@@ -73,19 +67,10 @@ line4 = {
     "file": "tests/data/line/hello4.pdl",
     "errors": [
         "",
-        "tests/data/line/hello4.pdl:5:7 - this is not a PDL block: nothing here "
-        "says what it does",
+        "tests/data/line/hello4.pdl:5:7 - this is not a PDL block",
         "  in text[2]",
         "5 |     - repeats:",
         "  |       ^ `repeats` does not name a block kind",
-        "...",
-        "7 |       maxIterations: 3",
-        "  |       ^ `maxIterations` does not name a block kind",
-        "  Every block is named by the one field that says what it does. This mapping",
-        "  has none of them: `model`, `code`, `text`, `data`, `call`, `if`, `repeat`,",
-        "  `read`, `get`, `function`, `include`, `import`, `array`, `object`, `lastOf`,",
-        "  `sequence`, `match`, `map`, `content`, `args`, `factor`, `aggregator`,",
-        "  `platform` or `processor`.",
         "  note: `repeats` is not a field any block accepts.",
         "  note: `maxIterations` is a field of `repeat` or `map` blocks, so the block",
         "        kind is what is missing.",
@@ -119,18 +104,10 @@ line8 = {
         "",
         # `lang:` alone does not make a code block -- `code:` does -- so
         # neither key of this item names a kind.
-        "tests/data/line/hello8.pdl:4:3 - this is not a PDL block: nothing here "
-        "says what it does",
+        "tests/data/line/hello8.pdl:4:3 - this is not a PDL block",
         "  in text[1]",
         "4 | - lang: python",
         "  |   ^ `lang` does not name a block kind",
-        "5 |   codea: |",
-        "  |   ^ `codea` does not name a block kind",
-        "  Every block is named by the one field that says what it does. This mapping",
-        "  has none of them: `model`, `code`, `text`, `data`, `call`, `if`, `repeat`,",
-        "  `read`, `get`, `function`, `include`, `import`, `array`, `object`, `lastOf`,",
-        "  `sequence`, `match`, `map`, `content`, `args`, `factor`, `aggregator`,",
-        "  `platform` or `processor`.",
         "  note: `codea` is not a field any block accepts.",
         "  note: `lang` is a field of `code` blocks, so the block kind is what is",
         "        missing.",

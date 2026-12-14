@@ -25,16 +25,6 @@ def error(raw_data, assertion):
             assert set(errors) == set(assertion)
 
 
-RULE = [
-    "  Every block is named by the one field that says what it does. This mapping",
-    "  has none of them: `model`, `code`, `text`, `data`, `call`, `if`, `repeat`,",
-    "  `read`, `get`, `function`, `include`, `import`, `array`, `object`, `lastOf`,",
-    "  `sequence`, `match`, `map`, `content`, `args`, `factor`, `aggregator`,",
-    "  `platform` or `processor`.",
-]
-"""The rule paragraph of the diagnostic for a mapping that names no block."""
-
-
 error1 = {
     "description": "Hello world!",
     "texts": ["Hello, world!\n", "This is your first prompt descriptor!\n"],
@@ -45,12 +35,9 @@ def test_error1():
     error(
         error1,
         [
-            # A dict has no source, so there is no excerpt: the rule and the
-            # help carry the diagnostic on their own.
-            "line 0 - this is not a PDL block: nothing here says what it does\n"
-            "\n"
-            + "\n".join(RULE)
-            + "\n\n  help: did you mean `text:` instead of `texts:`?",
+            # A dict has no source, so there is no excerpt to point at `texts`.
+            "line 0 - this is not a PDL block\n"
+            "\n  help: did you mean `text:` instead of `texts:`?",
         ],
     )
 
