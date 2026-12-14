@@ -47,9 +47,11 @@ parser: jsonl
 """
     with pytest.raises(PDLRuntimeError) as exc:
         exec_str(prog_str)
-    assert (
-        str(exc.value.message)
-        == "Attempted to parse ill-formed JSON: JSONDecodeError('Expecting property name enclosed in double quotes: line 1 column 3 (char 2)')"
+    assert str(exc.value.message) == (
+        "`parser: jsonl` could not parse line 1 of the block's output\n"
+        "\n"
+        "output:1 | { x: 1 + 1 }\n"
+        "         |   ^ Expecting property name enclosed in double quotes"
     )
 
 
@@ -61,12 +63,13 @@ parser:
 """
     with pytest.raises(PDLRuntimeError) as exc:
         exec_str(prog_str)
-    assert (
-        str(exc.value.message)
-        == "Fail to parse with regex (: error('missing ), unterminated subpattern at position 0')"
-    ) or (
-        str(exc.value.message)
-        == "Fail to parse with regex (: PatternError('missing ), unterminated subpattern at position 0')"
+    assert str(exc.value.message) == (
+        "`regex:` is not a valid regular expression\n"
+        "\n"
+        "regex:1 | (\n"
+        "        | ^ missing ), unterminated subpattern\n"
+        "\n"
+        "  help: close the group, or write `regex: '\\('` to match a `(`."
     )
 
 

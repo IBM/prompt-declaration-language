@@ -4,4 +4,7 @@ $ exit: 1
 (empty)
 
 --- stderr ---
-Attempted to parse ill-formed CSV: Error('field larger than field limit (131072)')
+prog.pdl:2:1 - `parser: csv` cannot read a field longer than 131072 characters
+  in parser
+
+output:1 | aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ...

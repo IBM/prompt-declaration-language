@@ -4,4 +4,7 @@ $ exit: 1
 (empty)
 
 --- stderr ---
-Attempted to parse ill-formed JSON: TypeError("'int' object is not subscriptable")
+prog.pdl:4:1 - `parser: json` needs text, but the block's result is an integer: `3`
+  in parser
+
+  help: remove the `parser:`; the result is already an integer.

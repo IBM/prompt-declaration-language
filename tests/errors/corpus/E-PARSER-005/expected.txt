@@ -4,4 +4,10 @@ $ exit: 1
 (empty)
 
 --- stderr ---
-Fail to parse with regex (: error('missing ), unterminated subpattern at position 0')
+prog.pdl:3:3 - `regex:` is not a valid regular expression
+  in parser.regex
+
+regex:1 | (
+        | ^ missing ), unterminated subpattern
+
+  help: close the group, or write `regex: '\('` to match a `(`.

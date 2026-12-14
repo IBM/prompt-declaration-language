@@ -4,4 +4,7 @@ $ exit: 1
 (empty)
 
 --- stderr ---
-No group named second found by (?P<first>\w+) in hello
+prog.pdl:5:5 - the `regex:` pattern has no group named `second`
+  in parser.spec.second
+
+  help: rename the key to `first`, the only group in the pattern.

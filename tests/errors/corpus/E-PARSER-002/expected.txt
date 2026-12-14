@@ -4,4 +4,8 @@ $ exit: 1
 (empty)
 
 --- stderr ---
-Attempted to parse ill-formed JSON: JSONDecodeError('Expecting value: line 1 column 1 (char 0)')
+prog.pdl:4:1 - `parser: jsonl` could not parse line 2 of the block's output
+  in parser
+
+output:2 | oops
+         | ^ Expecting value

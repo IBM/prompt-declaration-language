@@ -4,6 +4,8 @@ $ exit: 1
 (empty)
 
 --- stderr ---
-Traceback (most recent call last):
-  ...
-AssertionError: TODO
+prog.pdl:2:1 - `parser:` with a `pdl:` sub-program is not implemented
+  in parser
+
+  help: use `json`, `jsonl`, `yaml`, `csv` or a `regex:` parser, or parse the
+        output in `code:`.
