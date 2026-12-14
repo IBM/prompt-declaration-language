@@ -103,6 +103,11 @@ class Diagnostic:  # pylint: disable=too-many-instance-attributes
     suggestions: list[Suggestion] = field(default_factory=list)
     source: str | None = None
     """The text the spans point into."""
+    gutter: str = ""
+    """Names the text `source` is when it is not the file: `output` for a
+    block's output, `regex` for a pattern. Excerpt rows then read
+    ``output:2 | ...``, so a line of a model's output is never shown as if it
+    were line 2 of the `.pdl` file."""
     show_location: bool = True
     """False when the diagnostic is about the origin rather than inside it."""
 
@@ -253,6 +258,41 @@ def _clip(line: str, col: int | None) -> tuple[str, int | None]:
     return clipped, new_col
 
 
+def _clip_within(line: str, col: int | None, budget: int) -> tuple[str, int | None]:
+    """`_clip`, with the ` ... ` markers counted against `budget`.
+
+    A row prefixed `output:12 | ` has fewer columns to spend than one prefixed
+    `3 | `, so the budget is the whole row minus its prefix. Separate from
+    `_clip` so that no existing excerpt moves.
+    """
+    if len(line) <= budget:
+        return line, col
+    marker = " ... "
+    room = max(budget - len(marker), 1)
+    anchor = max((col or 1) - 1, 0)
+    if anchor < room:
+        return line[:room] + marker, col
+    keep = max(budget - 2 * len(marker), 1)
+    start = max(0, anchor - keep // 2)
+    end = min(len(line), start + keep)
+    start = max(0, end - keep)
+    head = marker if start > 0 else ""
+    tail = marker if end < len(line) else ""
+    new_col = None if col is None else col - start + len(head)
+    return head + line[start:end] + tail, new_col
+
+
+def _fold_controls(line: str) -> str:
+    """Every control character as one space.
+
+    A gutter excerpt quotes a runtime value, and a model's output can hold an
+    ANSI escape: nothing PDL prints may hand one to the terminal.
+    """
+    return "".join(
+        " " if ord(ch) < 0x20 or 0x7F <= ord(ch) <= 0x9F else ch for ch in line
+    )
+
+
 def _excerpt(diag: Diagnostic) -> list[str]:
     """Source lines plus caret lines, in source order, at most two annotated."""
     if diag.source is None or not diag.spans:
@@ -271,14 +311,22 @@ def _excerpt(diag: Diagnostic) -> list[str]:
     if not spans:
         return []
 
-    width = max(len(str(s.line)) for s in spans)
+    def _row(line: int) -> str:
+        return f"{diag.gutter}:{line}" if diag.gutter else str(line)
+
+    width = max(len(_row(s.line)) for s in spans)
     out: list[str] = []
     previous: int | None = None
     for span in spans:
         if previous is not None and span.line > previous + 1:
             out.append("...")
-        text, col = _clip(src[span.line - 1].replace("\t", " "), span.col)
-        out.append(f"{str(span.line).rjust(width)} | {text}".rstrip())
+        if diag.gutter:
+            text, col = _clip_within(
+                _fold_controls(src[span.line - 1]), span.col, WIDTH - width - 3
+            )
+        else:
+            text, col = _clip(src[span.line - 1].replace("\t", " "), span.col)
+        out.append(f"{_row(span.line).rjust(width)} | {text}".rstrip())
         if col is not None and col >= 1:
             caret = " " * width + " | " + " " * display_width(text[: col - 1]) + "^"
             if span.label:
@@ -1862,4 +1910,184 @@ def schema_rejected_diagnostic(
         code="E-SCHEMA-006",
         message=message,
         notes=[Note("note", f"the validator said: {reason}") for reason in reasons],
+    )
+
+
+# --------------------------------------------------------------------------
+# Output parsers: E-PARSER-001 .. E-PARSER-007
+# --------------------------------------------------------------------------
+#
+# A `parser:` reads a runtime value, usually a model's output. A line of it is
+# shown in an `output:N | ` row, never a bare `N | ` row that would read as a
+# line of the `.pdl` file. The location -- the `parser:` key -- is added by
+# `located_message` when the error is printed.
+
+_OUTPUT_GUTTER = "output"
+_PARSER_KINDS = "use `json`, `jsonl`, `yaml`, `csv` or a `regex:` parser"
+
+
+def _output_diagnostic(  # pylint: disable=too-many-arguments
+    code: str,
+    message: str,
+    *,
+    text: Any,
+    line: int | None = None,
+    col: int | None = None,
+    label: str = "",
+    gutter: str = _OUTPUT_GUTTER,
+    suggestions: Sequence[Suggestion] = (),
+) -> Diagnostic:
+    diag = Diagnostic(
+        code=code, message=message, gutter=gutter, suggestions=list(suggestions)
+    )
+    if isinstance(text, str) and line is not None:
+        diag.spans = [Span(line=line, col=col, label=label, primary=True)]
+        diag.source = text
+    return diag
+
+
+def parser_not_text_diagnostic(*, parser: str, value: Any) -> Diagnostic:
+    """E-PARSER-001. A `parser:` applied to a value that is not text.
+
+    Reported only once the parser has failed: `parser: csv` on `null` and
+    `parser: json` on a list return a value today, and still do.
+    """
+    shape = _with_article(_yaml_shape(value))
+    shown = yaml_value(value)
+    message = f"{parser} needs text, but the block's result is {shape}"
+    if shown:
+        message += f": `{shown}`"
+    return Diagnostic(
+        code="E-PARSER-001",
+        message=message,
+        suggestions=[
+            Suggestion(f"remove the `parser:`; the result is already {shape}.")
+        ],
+    )
+
+
+def parser_failed_diagnostic(
+    *, code: str, parser: str, detail: str, text: Any = None, line: int | None = None
+) -> Diagnostic:
+    """A parser gave up and PDL has nothing more precise to say than its reason."""
+    return _output_diagnostic(
+        code,
+        f"{parser} could not parse the block's output: {detail}",
+        text=text,
+        line=line,
+    )
+
+
+def parser_jsonl_diagnostic(
+    *, text: str, line: int, col: int | None, detail: str, whole_is_json: bool
+) -> Diagnostic:
+    """E-PARSER-002. One line of the output is not a JSON value on its own.
+
+    `line` is the line of the output, which the parser knows and used to throw
+    away: each line is decoded on its own, so the decoder always said line 1.
+    """
+    suggestions = []
+    if whole_is_json:
+        suggestions.append(
+            Suggestion("the whole output is one JSON value; use `parser: json`.")
+        )
+    return _output_diagnostic(
+        "E-PARSER-002",
+        f"`parser: jsonl` could not parse line {line} of the block's output",
+        text=text,
+        line=line,
+        col=col,
+        label=detail,
+        suggestions=suggestions,
+    )
+
+
+def parser_yaml_diagnostic(exc: yaml.YAMLError, text: str) -> Diagnostic:
+    """E-PARSER-003. PyYAML's position, in the output's own lines."""
+    message = "`parser: yaml` could not parse the block's output"
+    mark = getattr(exc, "problem_mark", None)
+    problem = str(getattr(exc, "problem", "") or "").strip()
+    if mark is None or not problem:
+        detail = str(exc).split("\n", 1)[0].strip()
+        return Diagnostic(code="E-PARSER-003", message=f"{message}: {detail}")
+    return _output_diagnostic(
+        "E-PARSER-003",
+        message,
+        text=text,
+        line=mark.line + 1,
+        col=mark.column + 1,
+        label=problem,
+    )
+
+
+def parser_csv_limit_diagnostic(*, text: str, limit: int, line: int) -> Diagnostic:
+    """E-PARSER-004. A field over `csv`'s size limit: not a syntax error."""
+    return _output_diagnostic(
+        "E-PARSER-004",
+        f"`parser: csv` cannot read a field longer than {limit} characters",
+        text=text,
+        line=max(line, 1),
+    )
+
+
+_UNCLOSED_GROUP = ("missing )", "unbalanced parenthesis")
+
+
+def parser_regex_diagnostic(
+    *, pattern: str, detail: str, line: int | None, col: int | None
+) -> Diagnostic:
+    """E-PARSER-005. The pattern does not compile; `re`'s position is shown in it.
+
+    The single quotes in the help matter: `\\(` is not a valid escape in a
+    double-quoted YAML string, so ``regex: "\\("`` would be a YAML error.
+    """
+    suggestions = []
+    if any(marker in detail for marker in _UNCLOSED_GROUP):
+        suggestions.append(
+            Suggestion("close the group, or write `regex: '\\('` to match a `(`.")
+        )
+    return _output_diagnostic(
+        "E-PARSER-005",
+        "`regex:` is not a valid regular expression",
+        text=pattern,
+        line=line,
+        col=col,
+        label=detail,
+        gutter="regex",
+        suggestions=suggestions,
+    )
+
+
+def parser_group_diagnostic(*, name: str, groups: Sequence[str]) -> Diagnostic:
+    """E-PARSER-006. A `spec:` key the pattern has no group for.
+
+    `groups` are the pattern's named groups in pattern order, never a set, so
+    the help cannot move with `PYTHONHASHSEED`.
+    """
+    if not groups:
+        help_text = (
+            f"name a group in the pattern, e.g. `(?P<{name}>...)`, or remove "
+            "`spec:` to get the groups as a list."
+        )
+    elif len(groups) == 1:
+        help_text = f"rename the key to `{groups[0]}`, the only group in the pattern."
+    else:
+        near = difflib.get_close_matches(name, list(groups), n=1, cutoff=0.7)
+        if near:
+            help_text = f"did you mean `{near[0]}`?"
+        else:
+            help_text = f"the pattern's groups are {_oxford(list(groups)[:5], 'and')}."
+    return Diagnostic(
+        code="E-PARSER-006",
+        message=f"the `regex:` pattern has no group named `{name}`",
+        suggestions=[Suggestion(help_text)],
+    )
+
+
+def parser_not_implemented_diagnostic() -> Diagnostic:
+    """E-PARSER-007. `parser: {pdl: ...}` is in the schema but not implemented."""
+    return Diagnostic(
+        code="E-PARSER-007",
+        message="`parser:` with a `pdl:` sub-program is not implemented",
+        suggestions=[Suggestion(f"{_PARSER_KINDS}, or parse the output in `code:`.")],
     )

@@ -141,11 +141,24 @@ from .pdl_context import (
     deserialize,
     ensure_context,
 )
-from .pdl_diagnostics import program_read_diagnostic, wrap
+from .pdl_diagnostics import (
+    Diagnostic,
+    parser_csv_limit_diagnostic,
+    parser_failed_diagnostic,
+    parser_group_diagnostic,
+    parser_jsonl_diagnostic,
+    parser_not_implemented_diagnostic,
+    parser_not_text_diagnostic,
+    parser_regex_diagnostic,
+    parser_yaml_diagnostic,
+    program_read_diagnostic,
+    wrap,
+)
 from .pdl_interpreter_state import InterpreterState, ScopeType
 from .pdl_lazy import PdlConst, PdlDict, PdlLazy, PdlList, lazy_apply
 from .pdl_llms import LitellmModel
 from .pdl_location_utils import (
+    SOURCES,
     append,
     is_unnamed,
     located_message,
@@ -721,7 +734,9 @@ def process_advance_block_retry(  # noqa: C901
             )
             trace = trace.model_copy(update={"pdl__result": result})
             if block.parser is not None:
-                parser_func = partial(parse_result, block.parser)
+                parser_func = partial(
+                    parse_result, block.parser, loc=_marked_path(loc, "parser")
+                )
                 result = lazy_apply(parser_func, result)
                 if init_state.yield_result:
                     yield_result(result, block.kind)
@@ -3165,7 +3180,89 @@ def get_contribute_aggregator(
 JSONReturnType = dict[str, Any] | list[Any] | str | float | int | bool | None
 
 
-def parse_result(parser: ParserType, text: str) -> JSONReturnType:
+def _marked_path(loc: PdlLocationType | None, *segments: str) -> PdlLocationType | None:
+    """Descend into `loc`, but only as far as the source has marks.
+
+    `append` extends the path even where the source has no mark for it, so a
+    `spec:` written `spec: {object: {...}}` would be reported `in
+    parser.spec.second`, a path that is nowhere in the file. The walk stops at
+    the last segment the file really has.
+    """
+    if loc is None:
+        return None
+    for segment in segments:
+        if SOURCES.mark(loc.file, list(loc.path) + [segment]) is None:
+            break
+        loc = append(loc, segment)
+    return loc
+
+
+def _parser_detail(exc: BaseException) -> str:
+    """The first line of an exception's own text, bounded."""
+    text = str(exc).split("\n", 1)[0].strip()
+    return text if len(text) <= 120 else text[:120].rstrip() + "..."
+
+
+def _parser_error(
+    diag: Diagnostic, loc: PdlLocationType | None, exc: BaseException | None = None
+) -> PDLRuntimeParserError:
+    return PDLRuntimeParserError(diag.text, loc=loc, source_exception=exc)
+
+
+def _parse_failure(
+    parser: str, text: Any, loc: PdlLocationType | None, exc: BaseException, code: str
+) -> PDLRuntimeParserError:
+    """The error for a parser that raised: not text at all, or text it rejected."""
+    if not isinstance(text, (str, bytes)):
+        return _parser_error(
+            parser_not_text_diagnostic(parser=parser, value=text), loc, exc
+        )
+    return _parser_error(
+        parser_failed_diagnostic(code=code, parser=parser, detail=_parser_detail(exc)),
+        loc,
+        exc,
+    )
+
+
+def _compiled_regex(regex: str, loc: PdlLocationType | None) -> re.Pattern[str]:
+    """Compile a parser's `regex:` before the output is read. E-PARSER-005.
+
+    `split` and `findall` used to compile inside `re.split`/`re.findall` with no
+    handler, so a bad pattern there reached the user as a traceback. `re`
+    caches compiled patterns, so compiling here costs nothing.
+    """
+    try:
+        return re.compile(regex, flags=re.M)
+    except re.error as exc:
+        raise _parser_error(
+            parser_regex_diagnostic(
+                pattern=regex,
+                detail=exc.msg or _parser_detail(exc),
+                line=exc.lineno,
+                col=exc.colno,
+            ),
+            _marked_path(loc, "regex"),
+            exc,
+        ) from exc
+
+
+def _is_one_json_document(text: str) -> bool:
+    try:
+        json.loads(text)
+    except (ValueError, TypeError, RecursionError):
+        return False
+    return True
+
+
+def parse_result(  # noqa: C901
+    parser: ParserType, text: str, *, loc: PdlLocationType | None = None
+) -> JSONReturnType:
+    """Read a block's output with the block's `parser:`.
+
+    `loc` is the `parser:` key. It travels into this function rather than
+    being caught around the call: the interpreter applies the parser through
+    `lazy_apply`, so the exception surfaces in `generate`, not at the call site.
+    """
     result: JSONReturnType
     match parser:
         case "json":
@@ -3178,92 +3275,137 @@ def parse_result(parser: ParserType, text: str) -> JSONReturnType:
             except KeyboardInterrupt as exc:
                 raise exc from exc
             except Exception as exc:
-                raise PDLRuntimeParserError(
-                    f"Attempted to parse ill-formed JSON: {repr(exc)}",
-                    source_exception=exc,
+                raise _parse_failure(
+                    "`parser: json`", text, loc, exc, "E-PARSER-001"
                 ) from exc
         case "jsonl":
             result = []
             try:
-                for line in text.split("\n"):
-                    if line == "":
-                        continue
-                    result.append(json.loads(line))
+                lines = text.split("\n")
             except KeyboardInterrupt as exc:
                 raise exc from exc
             except Exception as exc:
-                raise PDLRuntimeParserError(
-                    f"Attempted to parse ill-formed JSON: {repr(exc)}",
-                    source_exception=exc,
+                raise _parse_failure(
+                    "`parser: jsonl`", text, loc, exc, "E-PARSER-002"
                 ) from exc
+            for index, line in enumerate(lines, start=1):
+                if line == "":
+                    continue
+                try:
+                    result.append(json.loads(line))
+                except KeyboardInterrupt as exc:
+                    raise exc from exc
+                except Exception as exc:
+                    decode = exc if isinstance(exc, json.JSONDecodeError) else None
+                    raise _parser_error(
+                        parser_jsonl_diagnostic(
+                            text=text,
+                            line=index,
+                            col=decode.colno if decode else None,
+                            detail=decode.msg if decode else _parser_detail(exc),
+                            whole_is_json=_is_one_json_document(text),
+                        ),
+                        loc,
+                        exc,
+                    ) from exc
         case "yaml":
             try:
                 result = yaml.safe_load(text)
             except KeyboardInterrupt as exc:
                 raise exc from exc
+            except yaml.YAMLError as exc:
+                raise _parser_error(
+                    parser_yaml_diagnostic(exc, text if isinstance(text, str) else ""),
+                    loc,
+                    exc,
+                ) from exc
             except Exception as exc:
-                raise PDLRuntimeParserError(
-                    f"Attempted to parse ill-formed YAML: {repr(exc)}",
-                    source_exception=exc,
+                raise _parse_failure(
+                    "`parser: yaml`", text, loc, exc, "E-PARSER-003"
                 ) from exc
         case "csv":
+            result = []
+            reader = None
             try:
-                result = []
                 reader = csv.reader(StringIO(text))
                 for row in reader:
                     result.append(row)
             except KeyboardInterrupt as exc:
                 raise exc from exc
             except Exception as exc:
-                raise PDLRuntimeParserError(
-                    f"Attempted to parse ill-formed CSV: {repr(exc)}",
-                    source_exception=exc,
+                if reader is not None and "field larger than field limit" in str(exc):
+                    raise _parser_error(
+                        parser_csv_limit_diagnostic(
+                            text=text,
+                            limit=csv.field_size_limit(),
+                            line=reader.line_num,
+                        ),
+                        loc,
+                        exc,
+                    ) from exc
+                raise _parse_failure(
+                    "`parser: csv`", text, loc, exc, "E-PARSER-004"
                 ) from exc
         case PdlParser():
-            assert False, "TODO"
+            # A declared branch of `ParserType`, so a program using it loads. It
+            # used to be `assert False, "TODO"`: a traceback, and under
+            # `python -O` an unbound `result`.
+            raise _parser_error(parser_not_implemented_diagnostic(), loc)
         case RegexParser(mode="search" | "match" | "fullmatch"):
-            regex = parser.regex
+            compiled = _compiled_regex(parser.regex, loc)
             match parser.mode:
                 case "search":
-                    matcher = re.search
+                    matcher = compiled.search
                 case "match":
-                    matcher = re.match
+                    matcher = compiled.match
                 case "fullmatch":
-                    matcher = re.fullmatch
+                    matcher = compiled.fullmatch
                 case _:
                     assert False
             try:
-                m = matcher(regex, text, flags=re.M)
+                m = matcher(text)
             except KeyboardInterrupt as exc:
                 raise exc from exc
             except Exception as exc:
-                msg = f"Fail to parse with regex {regex}: {repr(exc)}"
-                raise PDLRuntimeParserError(msg, source_exception=exc) from exc
+                raise _parse_failure(
+                    "the `regex:` parser", text, loc, exc, "E-PARSER-005"
+                ) from exc
             if m is None:
                 return None
             match parser.spec:
                 case ObjectPdlType(object=dict() as spec) | (dict() as spec):
-                    current_group_name = ""
-                    try:
-                        result = {}
-                        for x in spec.keys():
-                            current_group_name = x
+                    result = {}
+                    for x in spec.keys():
+                        try:
                             result[x] = m.group(x)
-                        return result
-                    except IndexError as exc:
-                        msg = f"No group named {current_group_name} found by {regex} in {text}"
-                        raise PDLRuntimeParserError(msg, source_exception=exc) from exc
+                        except IndexError as exc:
+                            groups = sorted(
+                                compiled.groupindex, key=compiled.groupindex.__getitem__
+                            )
+                            raise _parser_error(
+                                parser_group_diagnostic(name=x, groups=groups),
+                                _marked_path(loc, "spec", x),
+                                exc,
+                            ) from exc
+                    return result
                 case _:
                     result = list(m.groups())
         case RegexParser(mode="split" | "findall"):
-            regex = parser.regex
-            match parser.mode:
-                case "split":
-                    result = re.split(regex, text, flags=re.M)
-                case "findall":
-                    result = re.findall(regex, text, flags=re.M)
-                case _:
-                    assert False
+            compiled = _compiled_regex(parser.regex, loc)
+            try:
+                match parser.mode:
+                    case "split":
+                        result = compiled.split(text)
+                    case "findall":
+                        result = compiled.findall(text)
+                    case _:
+                        assert False
+            except KeyboardInterrupt as exc:
+                raise exc from exc
+            except Exception as exc:
+                raise _parse_failure(
+                    "the `regex:` parser", text, loc, exc, "E-PARSER-005"
+                ) from exc
         case _:
             assert False
     return result
