@@ -1,7 +1,10 @@
-$ exit: 0
+$ exit: 1
 
 --- stdout ---
-abc
+(empty)
 
 --- stderr ---
-(empty)
+prog.pdl:2:3 - `i:` in `for:` should be a list, but `abc` is a string
+  in for.i
+
+  help: to loop over its characters, use `${ ... | list }`.
