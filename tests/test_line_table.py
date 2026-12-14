@@ -69,10 +69,6 @@ line4 = {
         "tests/data/line/hello4.pdl:5:7 - Field not allowed: repeats",
         "  in text[2].repeats",
         "  help: did you mean `repeat:` instead of `repeats:`?",
-        "tests/data/line/hello4.pdl:7:7 - Field not allowed: maxIterations",
-        "  in text[2].maxIterations",
-        "  note: `maxIterations` is a field of `repeat` or `map` blocks, so the block",
-        "        kind is what is missing.",
     ],
 }
 
@@ -100,12 +96,8 @@ line8 = {
     "file": "tests/data/line/hello8.pdl",
     "errors": [
         "",
-        # `lang:` alone does not make a code block -- `code:` does -- so
-        # neither key of this item names a kind.
-        "tests/data/line/hello8.pdl:4:3 - Field not allowed: lang",
-        "  in text[1].lang",
-        "  note: `lang` is a field of `code` blocks, so the block kind is what is",
-        "        missing.",
+        # `lang:` is a field of code blocks, so it is not reported; `codea:`
+        # is the one key no block takes, and it is a near miss of `code:`.
         "tests/data/line/hello8.pdl:5:3 - Field not allowed: codea",
         "  in text[1].codea",
         "  help: did you mean `code:` instead of `codea:`?",

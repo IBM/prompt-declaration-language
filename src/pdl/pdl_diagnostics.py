@@ -1358,9 +1358,11 @@ _VALUE_MAX = 40
 """Longest value a suggestion quotes inline. A suggestion the user is meant to
 type has to fit on the line it is printed on."""
 
-_FIELD_OF_KINDS = (
-    "`{name}` is a field of {kinds} blocks, so the block kind is what is missing."
-)
+_FIELD_OF_KINDS = "`{name}` is a field of {kinds} blocks."
+
+_MISSING_FIELD = "Missing required field: {field}"
+
+_MISSING_KIND = "Missing the field that names the kind of block"
 
 _DID_YOU_MEAN = "did you mean `{meant}:` instead of `{written}:`?"
 """The one spelling of a near-miss field correction, shared by
@@ -1421,58 +1423,94 @@ def _caret(line: int | None, col: int | None, source: str | None) -> list[Span]:
     return [Span(line=line, col=col, primary=True)]
 
 
-def no_block_kind_diagnostics(
+def no_block_kind_diagnostics(  # pylint: disable=too-many-arguments
     *,
     value: Mapping[str, Any],
     unrecognised: Sequence[str],
     near_miss_pool: Sequence[str],
     known_fields: Mapping[str, Sequence[str]],
+    kind_fields: Mapping[str, str],
     in_list: bool,
-) -> list[tuple[str, Diagnostic]]:
-    """E-SCHEMA-007. The keys of a mapping that names no kind of block.
+) -> list[tuple[str | None, Diagnostic]]:
+    """E-SCHEMA-007. A mapping whose keys name no kind of block.
 
-    Each key is reported as `Field not allowed:`, the way a key any other block
-    does not take is, and in document order. This used to be one message
-    printing the whole block union, a single line of two dozen raw `$ref`s.
-
-    What can be said about a key goes under it: a near miss of a field that
-    names a block (`modle:`), or the kinds of block that take it (`input:`
-    belongs to `model` blocks, so the block kind is what is missing). When no
-    key says anything of the kind, the mapping was probably meant as a value,
-    and the first key's message offers the `data:` rewrite.
+    Reported in the words used for any other block, and only about what is
+    actually wrong. A key no block takes is `Field not allowed:`, with a near
+    miss when there is one (`modle:`). A key some block does take (`input:`) is
+    not wrong in itself, so it gets no message of its own; what it shows is
+    which kind of block was meant, and when nothing else names that kind, the
+    mapping is reported as `Missing required field:` for the field that would.
+    When no key looks like part of a block at all, the mapping was probably
+    meant as a value, and the first key's message offers the `data:` rewrite.
 
     `known_fields` maps every field some block accepts to the kinds that accept
-    it. Returns `(key, diagnostic)` pairs, for the caller to locate.
+    it, and `kind_fields` maps a kind to the field that selects it. Returns
+    `(key, diagnostic)` pairs for the caller to locate, the key `None` for a
+    diagnostic about the whole mapping.
     """
-    out: list[tuple[str, Diagnostic]] = []
-    for key in unrecognised:
+    unknown = [key for key in unrecognised if not known_fields.get(key)]
+    known = [key for key in unrecognised if known_fields.get(key)]
+
+    extras: list[tuple[str | None, Diagnostic]] = []
+    names_a_kind = False
+    for key in unknown:
         close = difflib.get_close_matches(
             key, list(near_miss_pool), n=1, cutoff=_NEAR_MISS_CUTOFF
         )
-        notes = []
-        kinds = known_fields.get(key)
-        if kinds:
-            named = "several kinds of" if len(kinds) > 3 else _oxford(kinds)
-            notes.append(Note("note", _FIELD_OF_KINDS.format(name=key, kinds=named)))
         suggestions = []
         if close:
+            names_a_kind = names_a_kind or close[0] in kind_fields.values()
             suggestions.append(
                 Suggestion(_DID_YOU_MEAN.format(meant=close[0], written=key))
             )
-        out.append(
+        extras.append(
             (
                 key,
                 Diagnostic(
                     code="E-SCHEMA-007",
                     message=_FIELD_NOT_ALLOWED.format(field=key),
-                    notes=notes,
                     suggestions=suggestions,
                 ),
             )
         )
-    if out and not any(d.notes or d.suggestions for _, d in out):
-        out[0][1].suggestions.append(_data_block_suggestion(value, in_list))
+
+    out: list[tuple[str | None, Diagnostic]] = []
+    if known and not names_a_kind:
+        out.append((None, _missing_kind_diagnostic(known, known_fields, kind_fields)))
+    out += extras
+    if not known and not any(d.suggestions for _, d in extras):
+        extras[0][1].suggestions.append(_data_block_suggestion(value, in_list))
     return out
+
+
+def _missing_kind_diagnostic(
+    known: Sequence[str],
+    known_fields: Mapping[str, Sequence[str]],
+    kind_fields: Mapping[str, str],
+) -> Diagnostic:
+    """The field that would name the block its other keys belong to."""
+    kinds = list(known_fields[known[0]])
+    for key in known[1:]:
+        kinds = [kind for kind in kinds if kind in known_fields[key]]
+    if not kinds:
+        # The keys belong to different kinds of block; name them all.
+        kinds = []
+        for key in known:
+            kinds += [kind for kind in known_fields[key] if kind not in kinds]
+    fields = [kind_fields[kind] for kind in kinds if kind in kind_fields]
+    if fields and len(fields) <= 3:
+        listed = fields[0] if len(fields) == 1 else ", ".join(fields[:-1])
+        if len(fields) > 1:
+            listed += " or " + fields[-1]
+        message = _MISSING_FIELD.format(field=listed)
+    else:
+        message = _MISSING_KIND
+    notes = []
+    for key in known:
+        kinds_of_key = known_fields[key]
+        named = "several kinds of" if len(kinds_of_key) > 3 else _oxford(kinds_of_key)
+        notes.append(Note("note", _FIELD_OF_KINDS.format(name=key, kinds=named)))
+    return Diagnostic(code="E-SCHEMA-007", message=message, notes=notes)
 
 
 def _data_block_suggestion(value: Any, in_list: bool) -> Suggestion:

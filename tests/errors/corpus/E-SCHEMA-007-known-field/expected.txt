@@ -8,8 +8,3 @@ prog.pdl:3:5 - Field not allowed: modle
   in text[1].modle
 
   help: did you mean `model:` instead of `modle:`?
-prog.pdl:4:5 - Field not allowed: input
-  in text[1].input
-
-  note: `input` is a field of `model` blocks, so the block kind is what is
-        missing.

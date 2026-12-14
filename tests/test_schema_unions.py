@@ -31,6 +31,7 @@ from pdl.pdl_schema_error_analyzer import (
     analyze_errors,
     block_fields_by_kind,
     discriminated_union,
+    kind_fields,
     near_miss_pool,
 )
 
@@ -262,17 +263,34 @@ def test_a_key_that_names_nothing_offers_a_data_block():
     assert second == "line 0 - Field not allowed: bar\n  in text[0].bar"
 
 
-def test_a_key_of_another_block_kind_says_the_kind_is_missing():
-    [error] = block_errors({"text": [{"input": "hello"}]})
-    assert "note: `input` is a field of `model` blocks" in error
-    assert "data:" not in error
+def test_a_key_of_another_block_kind_is_not_reported_as_not_allowed():
+    """`input:` is a correct field of model blocks. What is missing is `model:`."""
+    assert block_errors({"text": [{"input": "hello"}]}) == [
+        "line 0 - Missing required field: model\n  in text[0]"
+        "\n\n  note: `input` is a field of `model` blocks."
+    ]
 
 
-def test_each_key_is_reported_on_its_own():
-    modle, input_ = block_errors({"text": [{"modle": "m", "input": "hello"}]})
-    assert modle == (
+def test_a_near_miss_of_the_kind_accounts_for_the_other_keys():
+    """`modle:` is the error; `input:` beside it is right and goes unmentioned."""
+    assert block_errors({"text": [{"modle": "m", "input": "hello"}]}) == [
         "line 0 - Field not allowed: modle\n  in text[0].modle"
         "\n\n  help: did you mean `model:` instead of `modle:`?"
-    )
-    assert input_.startswith("line 0 - Field not allowed: input\n")
-    assert "data:" not in modle + input_
+    ]
+
+
+def test_an_unknown_key_beside_a_known_one_still_reports_the_missing_kind():
+    missing, unknown = block_errors({"text": [{"foo": 1, "input": "x"}]})
+    assert missing.startswith("line 0 - Missing required field: model\n")
+    assert unknown == "line 0 - Field not allowed: foo\n  in text[0].foo"
+
+
+def test_keys_of_different_kinds_name_every_candidate():
+    [error] = block_errors({"text": [{"input": "x", "maxIterations": 3}]})
+    assert error.startswith("line 0 - Missing required field: model, repeat or map\n")
+    assert "note: `maxIterations` is a field of `repeat` or `map` blocks." in error
+
+
+def test_the_kind_field_of_message_blocks_is_content():
+    assert kind_fields()["message"] == "content"
+    assert set(kind_fields().values()) <= set(BLOCK_KIND_FIELDS)

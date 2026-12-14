@@ -301,6 +301,19 @@ def empty_block_fields(defs) -> Sequence[str]:
     return list(defs.get("EmptyBlock", {}).get("properties", {}))
 
 
+def kind_fields() -> dict[str, str]:
+    """Each kind of block, mapped to the first field that selects it.
+
+    `model` for model blocks, though `platform` and `processor` select them
+    too; `content` for message blocks, whose kind is not named after a field.
+    """
+    out: dict[str, str] = {}
+    for field, kind in _BLOCK_KIND_OF_FIELD:
+        if field in BLOCK_KIND_FIELDS:
+            out.setdefault(str(kind), field)
+    return out
+
+
 def block_fields_by_kind(defs) -> dict[str, list[str]]:
     """Every field some block accepts, mapped to the kinds that accept it.
 
@@ -458,9 +471,13 @@ def _no_block_messages(defs, data, unrecognised, loc: PdlLocationType) -> list[s
         unrecognised=unrecognised,
         near_miss_pool=near_miss_pool(defs),
         known_fields=block_fields_by_kind(defs),
+        kind_fields=kind_fields(),
         in_list=bool(loc.path) and loc.path[-1].startswith("["),
     )
-    return [located_message(append(loc, key), diag.text) for key, diag in diags]
+    return [
+        located_message(loc if key is None else append(loc, key), diag.text)
+        for key, diag in diags
+    ]
 
 
 def _unknown_tag_message(
