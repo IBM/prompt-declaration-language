@@ -1358,19 +1358,13 @@ _VALUE_MAX = 40
 """Longest value a suggestion quotes inline. A suggestion the user is meant to
 type has to fit on the line it is printed on."""
 
-_NOT_A_BLOCK = "this is not a PDL block"
-
-_NOT_A_FIELD = "{names} {verb} not {noun} any block accepts."
-
 _FIELD_OF_KINDS = (
     "`{name}` is a field of {kinds} blocks, so the block kind is what is missing."
 )
 
 _DID_YOU_MEAN = "did you mean `{meant}:` instead of `{written}:`?"
-"""The one spelling of a near-miss field correction, shared by E-SCHEMA-007,
-which says it about a mapping that names no block at all, and
-`field_not_allowed_diagnostic`, which says it about a key on a block that is
-otherwise fine."""
+"""The one spelling of a near-miss field correction, shared by
+`no_block_kind_diagnostics` and `field_not_allowed_diagnostic`."""
 
 _FIELD_NOT_ALLOWED = "Field not allowed: {field}"
 
@@ -1392,19 +1386,6 @@ def _oxford(names: Sequence[Any], conjunction: str = "or") -> str:
     if len(quoted) == 1:
         return quoted[0]
     return ", ".join(quoted[:-1]) + f" {conjunction} " + quoted[-1]
-
-
-def _first_near_miss(
-    names: Sequence[str], pool: Sequence[str]
-) -> tuple[str, str] | None:
-    """The first ``(written, meant)`` pair in `names` with a plausible correction."""
-    for name in names:
-        close = difflib.get_close_matches(
-            name, list(pool), n=1, cutoff=_NEAR_MISS_CUTOFF
-        )
-        if close:
-            return name, close[0]
-    return None
 
 
 def _flow_value(value: Any) -> str:
@@ -1440,80 +1421,58 @@ def _caret(line: int | None, col: int | None, source: str | None) -> list[Span]:
     return [Span(line=line, col=col, primary=True)]
 
 
-def no_block_kind_diagnostic(  # pylint: disable=too-many-arguments
+def no_block_kind_diagnostics(
     *,
-    value: Any,
-    unrecognised: Sequence[tuple[str, int | None, int | None]],
+    value: Mapping[str, Any],
+    unrecognised: Sequence[str],
     near_miss_pool: Sequence[str],
+    known_fields: Mapping[str, Sequence[str]],
     in_list: bool,
-    source: str | None,
-    known_fields: Mapping[str, Sequence[str]] | None = None,
-) -> Diagnostic:
-    """E-SCHEMA-007. A mapping that names no kind of block.
+) -> list[tuple[str, Diagnostic]]:
+    """E-SCHEMA-007. The keys of a mapping that names no kind of block.
 
-    This used to print the block union itself: a single line of two dozen raw
-    `$ref`s. It now points at the first of the user's own keys and says what to
-    do about it, and nothing more.
+    Each key is reported as `Field not allowed:`, the way a key any other block
+    does not take is, and in document order. This used to be one message
+    printing the whole block union, a single line of two dozen raw `$ref`s.
 
-    `unrecognised` is in document order and carries each key's own mark, so the
-    caret lands on the first key rather than on the block. The other keys are
-    described in notes. The label says a lone key is not a known field, because
-    then no note follows to say it.
+    What can be said about a key goes under it: a near miss of a field that
+    names a block (`modle:`), or the kinds of block that take it (`input:`
+    belongs to `model` blocks, so the block kind is what is missing). When no
+    key says anything of the kind, the mapping was probably meant as a value,
+    and the first key's message offers the `data:` rewrite.
 
     `known_fields` maps every field some block accepts to the kinds that accept
-    it, so that `input:` beside a misspelt `model:` is reported as the model
-    block's field rather than as a name no block takes.
+    it. Returns `(key, diagnostic)` pairs, for the caller to locate.
     """
-    keys = [key for key, _, _ in unrecognised]
-    known = known_fields or {}
-    spans = []
-    located = [(k, line, col) for k, line, col in unrecognised if line is not None]
-    if located and source is not None:
-        key, line, col = located[0]
-        if 1 <= line <= len(source.split("\n")):
-            if len(keys) == 1 and key not in known:
-                label = f"`{key}` is not a known field"
-            else:
-                label = f"`{key}` does not name a block kind"
-            spans = [Span(line=line, col=col, label=label, primary=True)]
-
-    notes: list[Note] = []
-    unknown = [key for key in keys if key not in known]
-    if len(keys) > 1 and unknown:
-        plural = len(unknown) > 1
-        notes.append(
-            Note(
-                "note",
-                _NOT_A_FIELD.format(
-                    names=_oxford(unknown, "and"),
-                    verb="are" if plural else "is",
-                    noun="fields" if plural else "a field",
+    out: list[tuple[str, Diagnostic]] = []
+    for key in unrecognised:
+        close = difflib.get_close_matches(
+            key, list(near_miss_pool), n=1, cutoff=_NEAR_MISS_CUTOFF
+        )
+        notes = []
+        kinds = known_fields.get(key)
+        if kinds:
+            named = "several kinds of" if len(kinds) > 3 else _oxford(kinds)
+            notes.append(Note("note", _FIELD_OF_KINDS.format(name=key, kinds=named)))
+        suggestions = []
+        if close:
+            suggestions.append(
+                Suggestion(_DID_YOU_MEAN.format(meant=close[0], written=key))
+            )
+        out.append(
+            (
+                key,
+                Diagnostic(
+                    code="E-SCHEMA-007",
+                    message=_FIELD_NOT_ALLOWED.format(field=key),
+                    notes=notes,
+                    suggestions=suggestions,
                 ),
             )
         )
-    for key in keys:
-        if known.get(key):
-            kinds = "several kinds of" if len(known[key]) > 3 else _oxford(known[key])
-            notes.append(Note("note", _FIELD_OF_KINDS.format(name=key, kinds=kinds)))
-
-    near = _first_near_miss(keys, near_miss_pool)
-    if near is not None:
-        written, meant = near
-        suggestion = Suggestion(_DID_YOU_MEAN.format(meant=meant, written=written))
-    else:
-        suggestion = _data_block_suggestion(value, in_list)
-
-    return Diagnostic(
-        code="E-SCHEMA-007",
-        message=_NOT_A_BLOCK,
-        # No `file` and no `block_path`: `located_message` adds the header
-        # prefix and the `  in <path>` line at the call site, from the location
-        # the analyzer is walking. Setting them here would print both twice.
-        spans=spans,
-        source=source,
-        notes=notes,
-        suggestions=[suggestion],
-    )
+    if out and not any(d.notes or d.suggestions for _, d in out):
+        out[0][1].suggestions.append(_data_block_suggestion(value, in_list))
+    return out
 
 
 def _data_block_suggestion(value: Any, in_list: bool) -> Suggestion:

@@ -22,7 +22,6 @@ from pdl.pdl_ast import (  # noqa: PLC2701
     _model_block_tag,
     empty_block_location,
 )
-from pdl.pdl_parser import PDLParseError, parse_str
 from pdl.pdl_schema_error_analyzer import (
     BLOCK_KIND_FIELDS,
     BLOCK_TAG_DEFS,
@@ -128,7 +127,7 @@ def test_empty_tag_is_not_a_no_match_signal():
     assert _block_tag({"description": "d"}) is BlockKind.EMPTY
     assert block_errors({"description": "d"}) == []
     [error] = block_errors({"foo": "bar"})
-    assert "this is not a PDL block" in error
+    assert error.startswith("line 0 - Field not allowed: foo\n")
 
 
 @pytest.mark.parametrize(
@@ -168,7 +167,7 @@ def test_a_mapping_under_text_is_checked_as_a_block():
     """`text:` is `BlockType | list[BlockType]`, written inline; a mapping there
     can only have been meant as the block."""
     [error] = block_errors({"text": {"foo": 1}})
-    assert "this is not a PDL block" in error
+    assert error.startswith("line 0 - Field not allowed: foo\n  in text.foo\n")
     assert error.endswith("data: {foo: 1}")
 
 
@@ -254,31 +253,26 @@ def test_no_near_miss_where_it_would_be_a_guess(data):
 # --------------------------------------------------------------------------
 
 
-def no_block_error(program: str, name: str) -> str:
-    # A name of its own per program: two texts under one name are "contested"
-    # in the source registry, and a contested source is not quoted.
-    with pytest.raises(PDLParseError) as exc:
-        parse_str(program, f"{name}.pdl")
-    [error] = exc.value.message
-    return error
+def test_a_key_that_names_nothing_offers_a_data_block():
+    """No key looks like part of a block, so the mapping was probably meant as
+    a value; the rewrite is offered once, under the first key."""
+    first, second = block_errors({"text": [{"foo": 1, "bar": 2}]})
+    assert first.startswith("line 0 - Field not allowed: foo\n  in text[0].foo\n")
+    assert first.endswith("- data: {foo: 1, bar: 2}")
+    assert second == "line 0 - Field not allowed: bar\n  in text[0].bar"
 
 
-def test_a_lone_unknown_key_is_called_unknown():
-    """With one key and nothing else to say, the label says it."""
-    error = no_block_error("text:\n- foo: bar\n", "lone-unknown")
-    assert "^ `foo` is not a known field" in error
-    assert "note:" not in error
-
-
-def test_a_lone_known_key_is_named_with_its_block_kind():
-    error = no_block_error("text:\n- input: hello\n", "lone-known")
-    assert "^ `input` does not name a block kind" in error
+def test_a_key_of_another_block_kind_says_the_kind_is_missing():
+    [error] = block_errors({"text": [{"input": "hello"}]})
     assert "note: `input` is a field of `model` blocks" in error
+    assert "data:" not in error
 
 
-def test_only_the_first_key_is_underlined():
-    """The others are described in notes; the excerpt points at one place."""
-    error = no_block_error("text:\n- modle: m\n  input: hello\n", "two-keys")
-    assert error.count("^") == 1
-    assert "note: `modle` is not a field any block accepts." in error
-    assert "help: did you mean `model:` instead of `modle:`?" in error
+def test_each_key_is_reported_on_its_own():
+    modle, input_ = block_errors({"text": [{"modle": "m", "input": "hello"}]})
+    assert modle == (
+        "line 0 - Field not allowed: modle\n  in text[0].modle"
+        "\n\n  help: did you mean `model:` instead of `modle:`?"
+    )
+    assert input_.startswith("line 0 - Field not allowed: input\n")
+    assert "data:" not in modle + input_

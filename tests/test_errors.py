@@ -35,9 +35,8 @@ def test_error1():
     error(
         error1,
         [
-            # A dict has no source, so there is no excerpt to point at `texts`.
-            "line 0 - this is not a PDL block\n"
-            "\n  help: did you mean `text:` instead of `texts:`?",
+            "line 0 - Field not allowed: texts\n  in texts"
+            "\n\n  help: did you mean `text:` instead of `texts:`?",
         ],
     )
 

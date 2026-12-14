@@ -4,13 +4,12 @@ $ exit: 1
 (empty)
 
 --- stderr ---
-prog.pdl:3:5 - this is not a PDL block
-  in text[1]
+prog.pdl:3:5 - Field not allowed: modle
+  in text[1].modle
 
-3 |   - modle: ollama/granite
-  |     ^ `modle` does not name a block kind
+  help: did you mean `model:` instead of `modle:`?
+prog.pdl:4:5 - Field not allowed: input
+  in text[1].input
 
-  note: `modle` is not a field any block accepts.
   note: `input` is a field of `model` blocks, so the block kind is what is
         missing.
-  help: did you mean `model:` instead of `modle:`?

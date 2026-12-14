@@ -20,9 +20,8 @@ line = {
     "file": "tests/data/line/hello.pdl",
     "errors": [
         "",
-        "tests/data/line/hello.pdl:2:1 - this is not a PDL block",
-        "2 | texts:",
-        "  | ^ `texts` is not a known field",
+        "tests/data/line/hello.pdl:2:1 - Field not allowed: texts",
+        "  in texts",
         "  help: did you mean `text:` instead of `texts:`?",
     ],
 }
@@ -67,14 +66,13 @@ line4 = {
     "file": "tests/data/line/hello4.pdl",
     "errors": [
         "",
-        "tests/data/line/hello4.pdl:5:7 - this is not a PDL block",
-        "  in text[2]",
-        "5 |     - repeats:",
-        "  |       ^ `repeats` does not name a block kind",
-        "  note: `repeats` is not a field any block accepts.",
+        "tests/data/line/hello4.pdl:5:7 - Field not allowed: repeats",
+        "  in text[2].repeats",
+        "  help: did you mean `repeat:` instead of `repeats:`?",
+        "tests/data/line/hello4.pdl:7:7 - Field not allowed: maxIterations",
+        "  in text[2].maxIterations",
         "  note: `maxIterations` is a field of `repeat` or `map` blocks, so the block",
         "        kind is what is missing.",
-        "  help: did you mean `repeat:` instead of `repeats:`?",
     ],
 }
 
@@ -104,13 +102,12 @@ line8 = {
         "",
         # `lang:` alone does not make a code block -- `code:` does -- so
         # neither key of this item names a kind.
-        "tests/data/line/hello8.pdl:4:3 - this is not a PDL block",
-        "  in text[1]",
-        "4 | - lang: python",
-        "  |   ^ `lang` does not name a block kind",
-        "  note: `codea` is not a field any block accepts.",
+        "tests/data/line/hello8.pdl:4:3 - Field not allowed: lang",
+        "  in text[1].lang",
         "  note: `lang` is a field of `code` blocks, so the block kind is what is",
         "        missing.",
+        "tests/data/line/hello8.pdl:5:3 - Field not allowed: codea",
+        "  in text[1].codea",
         "  help: did you mean `code:` instead of `codea:`?",
     ],
 }

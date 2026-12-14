@@ -19,11 +19,11 @@ from .pdl_ast import (  # noqa: PLC2701
 from .pdl_diagnostics import (
     bare_contribute_target_diagnostic,
     field_not_allowed_diagnostic,
-    no_block_kind_diagnostic,
+    no_block_kind_diagnostics,
     scalar_value_diagnostic,
     unknown_tag_diagnostic,
 )
-from .pdl_location_utils import append, get_source, located_message, source_text
+from .pdl_location_utils import append, located_message, source_text
 from .pdl_schema_utils import convert_to_json_type, json_types_convert
 
 
@@ -440,7 +440,7 @@ def analyze_discriminated(
         unrecognised = [key for key in data if key not in recognised]
         if unrecognised:
             kept = {key: value for key, value in data.items() if key in recognised}
-            return [_no_block_message(defs, data, unrecognised, loc)] + analyze_errors(
+            return _no_block_messages(defs, data, unrecognised, loc) + analyze_errors(
                 defs, defs["EmptyBlock"], kept, loc, guessed=guessed
             )
         return analyze_errors(defs, defs["EmptyBlock"], data, loc, guessed=guessed)
@@ -451,39 +451,16 @@ def analyze_discriminated(
     return analyze_errors(defs, defs[ref_string], data, loc, guessed=guessed)
 
 
-def _no_block_message(defs, data, unrecognised, loc: PdlLocationType) -> str:
-    """E-SCHEMA-007, located at the first offending key and pathed at the block.
-
-    The two differ: the header has to agree with the caret, so it takes the
-    key's line, while the `  in <path>` line names the block the claim is about.
-    For `- foo: bar` they coincide; for a whole document they do not.
-    """
-    source = get_source(loc.file)
-    keys: list[tuple[str, int | None, int | None]] = []
-    for key in unrecognised:
-        # The registry is asked directly rather than through `append`, which
-        # carries the parent's position down on a miss. Here that would put a
-        # caret on the block and label it with the name of a key.
-        mark = None if source is None else source.mark(loc.path + [key])
-        keys.append((key, None, None) if mark is None else (key, mark.line, mark.col))
-    diag = no_block_kind_diagnostic(
+def _no_block_messages(defs, data, unrecognised, loc: PdlLocationType) -> list[str]:
+    """E-SCHEMA-007: each key of a mapping that names no kind of block."""
+    diags = no_block_kind_diagnostics(
         value=data,
-        unrecognised=keys,
+        unrecognised=unrecognised,
         near_miss_pool=near_miss_pool(defs),
-        in_list=bool(loc.path) and loc.path[-1].startswith("["),
-        source=source_text(loc.file),
         known_fields=block_fields_by_kind(defs),
+        in_list=bool(loc.path) and loc.path[-1].startswith("["),
     )
-    first = next(
-        ((line, col) for _, line, col in keys if line is not None and col is not None),
-        None,
-    )
-    header_loc = (
-        loc
-        if first is None
-        else PdlLocationType(file=loc.file, path=loc.path, line=first[0], col=first[1])
-    )
-    return located_message(header_loc, diag.text)
+    return [located_message(append(loc, key), diag.text) for key, diag in diags]
 
 
 def _unknown_tag_message(
