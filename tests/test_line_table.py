@@ -352,8 +352,10 @@ line26 = {
     "file": "tests/data/line/hello26.pdl",
     "errors": [
         "",
-        "tests/data/line/hello26.pdl:12:7 - Lists inside the For block must be of the same length.",
-        "  in text[1].input.text[0].for",
+        "tests/data/line/hello26.pdl:13:9 - `question:` in `for:` should be a list, but `Hello` is a string",
+        "  in text[1].input.text[0].for.question",
+        "",
+        "  help: to loop over its characters, use `${ ... | list }`.",
     ],
 }
 
@@ -366,7 +368,7 @@ line27 = {
     "file": "tests/data/line/hello27.pdl",
     "errors": [
         "",
-        "tests/data/line/hello27.pdl:12:7 - Lists inside the For block must be of the same length.",
+        "tests/data/line/hello27.pdl:12:7 - the lists in `for:` should have the same length, but `question` has 0 items and `answer` has 2 items",
         "  in text[1].input.text[0].for",
     ],
 }
@@ -408,7 +410,7 @@ line30 = {
     "file": "tests/data/line/hello30.pdl",
     "errors": [
         "",
-        "tests/data/line/hello30.pdl:6:3 - Values inside the For block must be lists but got <class 'int'>.",
+        "tests/data/line/hello30.pdl:6:3 - `k:` in `for:` should be a list, but `42` is an integer",
         "  in for.k",
     ],
 }

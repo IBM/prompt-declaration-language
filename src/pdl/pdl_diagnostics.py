@@ -2288,3 +2288,60 @@ def contribute_not_aggregator_diagnostic(*, target: str, value: Any) -> Diagnost
             f"{_with_article(_yaml_shape(value))}, not an aggregator"
         ),
     )
+
+
+# --------------------------------------------------------------------------
+# Runtime: `for:`
+# --------------------------------------------------------------------------
+
+
+def for_not_a_list_diagnostic(*, name: str, value: Any) -> Diagnostic:
+    """E-RUNTIME-012. A `for:` variable bound to something other than a list.
+
+    A string or binary data is refused too: looping over one went character
+    by character (or byte by byte), which is never what a `for:` over a
+    single value meant.
+    """
+    suggestions = []
+    if isinstance(value, (bytes, bytearray)):
+        found = f"it is binary data ({len(value)} bytes)"
+    elif value is None:
+        found = "it is null"
+    elif value == "":
+        found = "it is an empty string"
+    elif _yaml_shape(value) == "value":
+        found = f"it is a Python `{type(value).__name__}`"
+    else:
+        found = _found(value)
+    if isinstance(value, str) and value:
+        suggestions.append(
+            Suggestion("to loop over its characters, use `${ ... | list }`.")
+        )
+    return Diagnostic(
+        code="E-RUNTIME-012",
+        message=f"`{name}:` in `for:` should be a list, but {found}",
+        suggestions=suggestions,
+    )
+
+
+def for_lengths_diagnostic(*, lengths: Mapping[str, int]) -> Diagnostic:
+    """E-RUNTIME-006. The lists of a `for:` over several variables differ in length.
+
+    An empty `for:` lands here too: it has no length to loop for.
+    """
+    counts = [
+        f"`{name}` has {count} item{'' if count == 1 else 's'}"
+        for name, count in lengths.items()
+    ]
+    if not counts:
+        return Diagnostic(
+            code="E-RUNTIME-006", message="`for:` should name at least one list"
+        )
+    if len(counts) > 1:
+        listed = ", ".join(counts[:-1]) + " and " + counts[-1]
+    else:
+        listed = "".join(counts)
+    return Diagnostic(
+        code="E-RUNTIME-006",
+        message=f"the lists in `for:` should have the same length, but {listed}",
+    )

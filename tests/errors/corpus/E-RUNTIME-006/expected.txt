@@ -4,5 +4,5 @@ $ exit: 1
 (empty)
 
 --- stderr ---
-prog.pdl:1:1 - Lists inside the For block must be of the same length.
+prog.pdl:1:1 - the lists in `for:` should have the same length, but `i` has 3 items and `j` has 2 items
   in for

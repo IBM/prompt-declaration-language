@@ -854,6 +854,7 @@ Another simple example of using an `if` statement is [this](https://github.com/I
 ### For Loops
 
 PDL also offers `for` loops over lists.
+A string is not a list: to loop over its characters, write `${ s | list }`.
 The following [example](https://github.com/IBM/prompt-declaration-language//blob/main/examples/tutorial/for.pdl) stringifies and outputs each number.
 
 ```yaml

@@ -1,7 +1,8 @@
-$ exit: 0
+$ exit: 1
 
 --- stdout ---
-104105
+(empty)
 
 --- stderr ---
-(empty)
+prog.pdl:7:3 - `chunk:` in `for:` should be a list, but it is binary data (2 bytes)
+  in for.chunk

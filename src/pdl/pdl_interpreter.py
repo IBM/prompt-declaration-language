@@ -152,6 +152,8 @@ from .pdl_diagnostics import (
     contribute_keys_diagnostic,
     contribute_not_aggregator_diagnostic,
     contribute_unknown_diagnostic,
+    for_lengths_diagnostic,
+    for_not_a_list_diagnostic,
     parser_csv_limit_diagnostic,
     parser_failed_diagnostic,
     parser_group_diagnostic,
@@ -1554,11 +1556,12 @@ def _evaluate_for_field(
         lengths = []
         items_res = {}
         for idx, lst in items.items():
-            if not isinstance(lst, Iterable):
-                msg = f"Values inside the For block must be lists but got {type(lst)}."
-                lst_loc = append(
-                    append(block.pdl__location or empty_block_location, "for"),
-                    idx,
+            if isinstance(lst, (str, bytes, bytearray)) or not isinstance(
+                lst, Iterable
+            ):
+                msg = for_not_a_list_diagnostic(name=idx, value=lst).text
+                lst_loc = _marked_path(
+                    block.pdl__location or empty_block_location, "for", idx
                 )
                 raise PDLRuntimeError(
                     message=msg,
@@ -1570,7 +1573,9 @@ def _evaluate_for_field(
             items_res[idx] = lst
             lengths.append(len(lst))
         if len(set(lengths)) != 1:  # Not all the lists are of the same length
-            msg = "Lists inside the For block must be of the same length."
+            msg = for_lengths_diagnostic(
+                lengths={idx: len(lst) for idx, lst in items_res.items()}
+            ).text
             for_loc = append(block.pdl__location or empty_block_location, "for")
             raise PDLRuntimeError(
                 msg,
