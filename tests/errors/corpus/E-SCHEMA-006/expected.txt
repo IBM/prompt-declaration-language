@@ -4,4 +4,8 @@ $ exit: 1
 (empty)
 
 --- stderr ---
-The file PDL prog.pdl does not respect the schema.
+prog.pdl:2:1 - `xml` is not a valid value for `parser:`
+  in parser
+
+  `parser:` accepts `json`, `jsonl`, `yaml` or `csv`, or a mapping with a
+  `pdl:` or `regex:` key.

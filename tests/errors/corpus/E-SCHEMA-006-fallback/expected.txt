@@ -4,4 +4,9 @@ $ exit: 1
 (empty)
 
 --- stderr ---
-The file PDL prog.pdl does not respect the schema.
+prog.pdl:3:3 - `exceptions:` has a value PDL does not accept: `5`
+  in retry.exceptions
+
+  note: the validator said: Input should be a valid string
+  note: the validator said: Input should be a subclass of Exception
+  note: the validator said: Input should be a valid list

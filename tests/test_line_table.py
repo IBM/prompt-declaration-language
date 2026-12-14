@@ -53,7 +53,7 @@ line3 = {
         "",
         "tests/data/line/hello3.pdl:7:3 - Type errors during spec checking:",
         "  in text[1].spec",
-        "tests/data/line/hello3.pdl:7:3 -  World! should be of type <class 'int'>",
+        "tests/data/line/hello3.pdl:7:3 - the block's result should be an integer, but ` World!` is a string",
     ],
 }
 
@@ -115,7 +115,7 @@ line9 = {
         "",
         "tests/data/line/hello9.pdl:4:3 - Type errors during spec checking:",
         "  in text[0].spec",
-        "tests/data/line/hello9.pdl:4:3 - hello should be of type <class 'int'>",
+        "tests/data/line/hello9.pdl:4:3 - the block's result should be an integer, but `hello` is a string",
     ],
 }
 
@@ -128,7 +128,7 @@ line10 = {
     "file": "tests/data/line/hello10.pdl",
     "errors": [
         "",
-        "tests/data/line/hello10.pdl:7:3 - QUESTION should be an object",
+        "tests/data/line/hello10.pdl:7:3 - `defs:` should be a mapping, but `QUESTION` is a string",
         "  in text[1].defs",
     ],
 }
@@ -159,7 +159,7 @@ line12 = {
         "",
         "tests/data/line/hello12.pdl:11:3 - Type errors during spec checking:",
         "  in text[2].spec",
-        "tests/data/line/hello12.pdl:11:3 - How are you? should be of type <class 'bool'>",
+        "tests/data/line/hello12.pdl:11:3 - the block's result should be a boolean, but `How are you?` is a string",
     ],
 }
 
@@ -174,7 +174,7 @@ line13 = {
         "",
         "tests/data/line/hello13.pdl:12:7 - Type errors during spec checking:",
         "  in text[2].repeat.text[0].spec",
-        "tests/data/line/hello13.pdl:12:7 - 1 should be of type <class 'str'>",
+        "tests/data/line/hello13.pdl:12:7 - the block's result should be a string, but `1` is an integer",
     ],
 }
 
@@ -189,7 +189,7 @@ line14 = {
         "",
         "tests/data/line/hello14.pdl:16:3 - Type errors in result of the function translate:",
         "  in text[2].return",
-        "tests/data/line/hello14.pdl:16:3 - Bonjour le monde! should be of type <class 'int'>",
+        "tests/data/line/hello14.pdl:16:3 - the block's result should be an integer, but `Bonjour le monde!` is a string",
     ],
 }
 
@@ -218,7 +218,7 @@ line16 = {
         "",
         "tests/data/line/hello16.pdl:10:3 - Type errors during spec checking:",
         "  in text[1].spec",
-        "tests/data/line/hello16.pdl:10:24 - 30 should be of type <class 'str'>",
+        "tests/data/line/hello16.pdl:10:24 - `carol:` should be a string, but `30` is an integer",
         "  in text[1].spec.carol",
     ],
 }
@@ -234,7 +234,7 @@ line17 = {
         "",
         "tests/data/line/hello17.pdl:4:3 - Type errors during spec checking:",
         "  in text[0].spec",
-        "tests/data/line/hello17.pdl:4:3 - hello should be of type <class 'int'>",
+        "tests/data/line/hello17.pdl:4:3 - the block's result should be an integer, but `hello` is a string",
     ],
 }
 
@@ -448,7 +448,7 @@ line32 = {
         "",
         "tests/data/line/hello32.pdl:4:5 - Type errors during spec checking:",
         "  in defs.x.spec",
-        "tests/data/line/hello32.pdl:4:5 - 1 should be of type <class 'str'>",
+        "tests/data/line/hello32.pdl:4:5 - the block's result should be a string, but `1` is an integer",
     ],
 }
 

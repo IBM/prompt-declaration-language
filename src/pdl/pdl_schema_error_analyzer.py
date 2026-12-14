@@ -19,11 +19,17 @@ from .pdl_ast import (  # noqa: PLC2701
 from .pdl_diagnostics import (
     bare_contribute_target_diagnostic,
     field_not_allowed_diagnostic,
+    list_expected_diagnostic,
+    list_length_diagnostic,
+    mapping_expected_diagnostic,
     no_block_kind_diagnostics,
     scalar_value_diagnostic,
+    single_value_diagnostic,
     unknown_tag_diagnostic,
+    wrong_type_diagnostic,
+    yaml_value,
 )
-from .pdl_location_utils import append, located_message, source_text
+from .pdl_location_utils import append, located_message
 from .pdl_schema_utils import convert_to_json_type, json_types_convert
 
 
@@ -46,13 +52,23 @@ def is_base_type(schema):
             return True
     if "enum" in schema:
         return True
+    if "const" in schema:
+        # A one-value enum, the way pydantic spells a `Literal`. Without this,
+        # `lang: ruby` checked against a branch whose `lang` is `{"const":
+        # "python", "type": "string"}` passed, because it is a string.
+        return True
     return False
 
 
 def is_array(schema):
+    """Whether `schema` describes a list, with or without a written `type`.
+
+    A tuple schema (`prefixItems`) is an array schema whether or not the
+    generator wrote the keyword; a hand-written `spec:` may leave it out.
+    """
     if "type" in schema:
         return schema["type"] == "array"
-    return False
+    return "prefixItems" in schema
 
 
 def is_object(schema):
@@ -496,9 +512,6 @@ def _unknown_tag_message(
         headline=union.headline,
         rule=union.rule,
         known=union.named,
-        line=key_loc.line,
-        col=key_loc.col,
-        source=source_text(loc.file),
     )
     return located_message(key_loc, diag.text)
 
@@ -512,9 +525,6 @@ def _unknown_const_tag_message(
         value=data[tag_key],
         field_name=tag_key,
         accepted=accepted,
-        line=key_loc.line,
-        col=key_loc.col,
-        source=source_text(loc.file),
     )
     return located_message(key_loc, diag.text)
 
@@ -551,15 +561,377 @@ def _open_mapping_member(defs, schema):
     return None
 
 
-def analyze_errors(  # noqa: C901  # pylint: disable=too-many-return-statements
+# --------------------------------------------------------------------------
+# Shapes and types
+# --------------------------------------------------------------------------
+
+
+def is_of_type(the_type, data) -> bool:
+    """Whether `data` is of a JSON Schema base type, as pydantic reads it.
+
+    JSON Schema's `number` admits an integer, and pydantic coerces one to the
+    other, so `jitter: [1, 2]` must not be told its items are not numbers.
+    `bool` stays excluded: YAML does not make a boolean a number.
+    """
+    if the_type is None:
+        return data is None
+    if the_type is float:
+        return isinstance(data, (int, float)) and not isinstance(data, bool)
+    return isinstance(data, the_type)
+
+
+def admits_anything(schema) -> bool:
+    """Whether a union has the empty schema -- `Any` -- among its members.
+
+    `ExpressionType[Any]` renders as `anyOf[LocalizedExpression, {}, string]`,
+    and `{}` accepts every value, so nothing written there can be wrong.
+    """
+    return any(item == {} for item in alternatives(schema) or [])
+
+
+LOWERCASED_FIELDS = frozenset({"parser", "mode", "lang"})
+"""Fields PDL lower-cases before validating them (`BeforeValidator(_ensure_lower)`).
+
+`parser: JSON` and `lang: PYTHON` are accepted, which JSON Schema cannot say,
+so the schema's `enum` and `const` read stricter than the validator. Not every
+enum: `platform:` and `contribute:` have no such validator.
+"""
+
+
+def as_validated(data, loc: PdlLocationType):
+    """`data` as pydantic will have seen it, for the fields PDL normalises."""
+    if isinstance(data, str) and loc.path and loc.path[-1] in LOWERCASED_FIELDS:
+        return data.lower()
+    return data
+
+
+def _field_name(loc: PdlLocationType) -> str | None:
+    """The field a location is *inside*, or None for a list item or the root."""
+    if not loc.path:
+        return None
+    last = loc.path[-1]
+    return None if last.startswith("[") else last
+
+
+def _writable_field(loc: PdlLocationType, subject: str) -> str | None:
+    """The field name, when the value at `loc` is one the user wrote.
+
+    With a `subject`, the value was produced by the program and the location is
+    the `spec:` that declared its type, so there is nothing to rewrite.
+    """
+    return None if subject else _field_name(loc)
+
+
+_SHAPE_WORDS = {
+    "array": "list",
+    "object": "mapping",
+    "number": "number",
+    "integer": "integer",
+    "string": "string",
+    "boolean": "boolean",
+}
+"""JSON Schema's `type` in the words PDL's documentation uses. `null` is left
+out: a field that takes null is one that may be left out."""
+
+
+def admitted_shapes(defs, schema, seen=None) -> tuple[list[str], list[str]]:
+    """The shapes a schema admits, in PDL's words, and the keys of its mapping.
+
+    `LocalizedExpression` is skipped: it is the shape an expression takes after
+    parsing, and the string beside it is how the user writes one. Keys are named
+    only when exactly one mapping alternative has fixed keys, and few of them.
+    """
+    seen = set() if seen is None else seen
+    words: list[str] = []
+    keys: list[str] = []
+    if not isinstance(schema, dict):
+        return words, keys
+    if "$ref" in schema:
+        name = schema["$ref"].split("/")[2]
+        if name.startswith("LocalizedExpression") or name in seen:
+            return words, keys
+        seen.add(name)
+        return admitted_shapes(defs, defs.get(name, {}), seen)
+    if is_any_of(schema):
+        mappings = 0
+        for item in alternatives(schema) or []:
+            inner_words, inner_keys = admitted_shapes(defs, item, seen)
+            words += [word for word in inner_words if word not in words]
+            if "mapping" in inner_words:
+                mappings += 1
+                keys = inner_keys
+        return words, keys if mappings == 1 else []
+    declared = schema.get("type")
+    if isinstance(declared, str) and declared in _SHAPE_WORDS:
+        words.append(_SHAPE_WORDS[declared])
+    if declared == "object":
+        properties = [
+            name
+            for name in (schema.get("properties") or {})
+            if not name.startswith("pdl__") and name != "kind"
+        ]
+        if schema.get("additionalProperties") is False and len(properties) <= 6:
+            keys = properties
+    return words, keys
+
+
+def union_accepts(defs, schema) -> tuple[list[Any], list[str]]:
+    """The values a union enumerates, and the keys of its one-key mappings."""
+    accepted: list[Any] = []
+    mapping_keys: list[str] = []
+    for item in alternatives(schema) or []:
+        for value in item.get("enum", []):
+            if value not in accepted:
+                accepted.append(value)
+        if "const" in item and item["const"] not in accepted:
+            accepted.append(item["const"])
+        if "$ref" in item:
+            ref_type = defs.get(item["$ref"].split("/")[2], {})
+            required = ref_type.get("required") or []
+            if len(required) == 1 and required[0] not in mapping_keys:
+                mapping_keys.append(required[0])
+    return accepted, mapping_keys
+
+
+def scalar_matches(defs, item, data, loc) -> bool:
+    """Whether a scalar satisfies one member of a union.
+
+    Every constraint the member carries has to hold. A member carrying both a
+    `type` and an `enum` -- `ParserType`'s first, `{"enum": ["json", ...],
+    "type": "string"}` -- used to accept any string at all, so `parser: xml`
+    produced no message.
+    """
+    if item == {}:
+        return True
+    if "$ref" in item:
+        ref_type = defs[item["$ref"].split("/")[2]]
+        return not analyze_errors(defs, ref_type, data, loc)
+    constrained = False
+    if "type" in item:
+        constrained = True
+        if item["type"] != convert_to_json_type(type(data)):
+            return False
+    if "enum" in item:
+        constrained = True
+        if as_validated(data, loc) not in item["enum"]:
+            return False
+    if "const" in item:
+        constrained = True
+        if as_validated(data, loc) != item["const"]:
+            return False
+    return constrained
+
+
+def satisfies(defs, schema, data, loc: PdlLocationType) -> bool:
+    """Whether `data` satisfies `schema`, before a rewrite of it is offered.
+
+    An exception here only withholds a suggestion; letting it escape would be a
+    crash inside the error reporter.
+    """
+    try:
+        return not analyze_errors(defs, schema, data, loc)
+    except (KeyError, IndexError, TypeError, RecursionError):  # pragma: no cover
+        return False
+
+
+def fold_entries(data) -> dict | None:
+    """A list of single-entry mappings as the one mapping it was meant to be.
+
+    `None` when folding would lose something: an item that is not a mapping, or
+    a key written twice, where merging would drop one of the user's entries.
+    """
+    if not isinstance(data, list) or not data:
+        return None
+    folded: dict = {}
+    for item in data:
+        if not isinstance(item, dict):
+            return None
+        for key, value in item.items():
+            if key in folded:
+                return None
+            folded[key] = value
+    return folded
+
+
+def wrong_type_message(defs, schema, data, loc: PdlLocationType, subject: str) -> str:
+    words, keys = admitted_shapes(defs, schema)
+    diag = wrong_type_diagnostic(
+        field_name=_writable_field(loc, subject),
+        subject=subject,
+        value=data,
+        expected=words,
+        key_names=keys,
+    )
+    return located_message(loc, diag.text)
+
+
+def enumerated_value_message(defs, schema, data, loc: PdlLocationType) -> str:
+    """A value that is none of the ones an `enum` or `const` lists."""
+    accepted = list(schema.get("enum") or [])
+    if "const" in schema and schema["const"] not in accepted:
+        accepted.append(schema["const"])
+    diag = scalar_value_diagnostic(
+        value=data, field_name=_field_name(loc), accepted=accepted
+    )
+    return located_message(loc, diag.text)
+
+
+def scalar_union_message(defs, schema, data, loc: PdlLocationType, subject: str) -> str:
+    """A scalar that matched no member of its union.
+
+    The values the union enumerates are listed when there are some (`parser:
+    xml`); otherwise the shapes it takes are named (`retry: three`).
+    """
+    accepted, mapping_keys = union_accepts(defs, schema)
+    if not accepted:
+        return wrong_type_message(defs, schema, data, loc, subject)
+    diag = scalar_value_diagnostic(
+        value=data,
+        field_name=_field_name(loc),
+        accepted=accepted,
+        mapping_keys=mapping_keys,
+    )
+    return located_message(loc, diag.text)
+
+
+def missing_field_message(missing: str, subject: str) -> str:
+    """`Missing required field: return`, or, for a value the program produced, a
+    sentence about that value: a call lacks an *argument*, not a field."""
+    if not subject:
+        return f"Missing required field: {missing}"
+    verb = "lack" if subject.endswith("s") else "lacks"
+    return f"{subject} {verb} the required `{missing}`"
+
+
+def not_a_list_message(defs, schema, data, loc: PdlLocationType, subject: str) -> str:
+    """A value where the schema wants a list of them. `contribute: result`."""
+    field = _writable_field(loc, subject)
+    wrapped = ""
+    # Only a value short enough to quote: a block scalar under `contribute:` is
+    # not a target the user meant to put in brackets.
+    if field is not None and yaml_value(data) and satisfies(defs, schema, [data], loc):
+        wrapped = yaml_value([data])
+    diag = list_expected_diagnostic(
+        field_name=field, subject=subject, value=data, wrapped=wrapped
+    )
+    return located_message(loc, diag.text)
+
+
+def not_a_mapping_message(
+    defs, schema, data, loc: PdlLocationType, subject: str
+) -> str:
+    """A list or a scalar where the schema wants a mapping. `defs:` as a list."""
+    field = _writable_field(loc, subject)
+    merged = ""
+    folded = fold_entries(data) if field is not None else None
+    if folded is not None and satisfies(defs, schema, folded, loc):
+        merged = yaml_value(folded)
+    diag = mapping_expected_diagnostic(
+        field_name=field, subject=subject, value=data, merged=merged
+    )
+    return located_message(loc, diag.text)
+
+
+def no_array_member_message(
+    defs, schema, data, loc: PdlLocationType, subject: str
+) -> str:
+    """A list in a union with no list member. `fallback:` as a list of blocks."""
+    union = discriminated_union(defs, schema)
+    takes_a_block = union is not None and union.name == "BlockType"
+    field = _writable_field(loc, subject)
+    only = ""
+    in_order = ""
+    if field is None:
+        pass
+    elif len(data) == 1 and satisfies(defs, schema, data[0], loc):
+        only = yaml_value(data[0])
+    elif takes_a_block and len(data) > 1:
+        sequence = {"text": data}
+        if satisfies(defs, schema, sequence, loc):
+            in_order = yaml_value(sequence)
+    diag = single_value_diagnostic(
+        field_name=field,
+        subject=subject,
+        value=data,
+        takes_a_block=takes_a_block,
+        only=only,
+        in_order=in_order,
+    )
+    return located_message(loc, diag.text)
+
+
+def list_length_message(defs, schema, data, loc: PdlLocationType, subject: str) -> str:
+    """A list the schema fixes the length of. `retry: {jitter: [1, 2, 3]}`.
+
+    This crashed the analyzer: the pair alternative of `jitter:` is a
+    `prefixItems` tuple with no `items`, and every element was looked up in
+    `schema["items"]`.
+    """
+    maximum = schema.get("maxItems")
+    field = _writable_field(loc, subject)
+    kept = ""
+    if (
+        field is not None
+        and maximum is not None
+        and len(data) > maximum
+        and satisfies(defs, schema, data[:maximum], loc)
+    ):
+        kept = yaml_value(data[:maximum])
+    diag = list_length_diagnostic(
+        field_name=field,
+        subject=subject,
+        count=len(data),
+        minimum=schema.get("minItems"),
+        maximum=maximum,
+        kept=kept,
+    )
+    return located_message(loc, diag.text)
+
+
+def analyze_list(  # pylint: disable=too-many-arguments
+    defs, schema, data, loc: PdlLocationType, subject: str, *, guessed: bool
+) -> list[str]:
+    """Every way a list fails an array schema: its length, then its elements.
+
+    `prefixItems` types each position and `items` the rest; `items` is absent
+    from a fixed-length tuple, and an absent `items` constrains nothing.
+    """
+    ret: list[str] = []
+    prefix = schema.get("prefixItems") or []
+    rest = schema.get("items")
+    minimum = schema.get("minItems")
+    maximum = schema.get("maxItems")
+    if (minimum is not None and len(data) < minimum) or (
+        maximum is not None and len(data) > maximum
+    ):
+        ret.append(list_length_message(defs, schema, data, loc, subject))
+    for index, item in enumerate(data):
+        item_schema = prefix[index] if index < len(prefix) else rest
+        if not isinstance(item_schema, dict):
+            # Absent, or `false`, which `maxItems` has already reported.
+            continue
+        newloc = append(loc, "[" + str(index) + "]")
+        ret += analyze_errors(defs, item_schema, item, newloc, guessed=guessed)
+    return ret
+
+
+def analyze_errors(  # noqa: C901  # pylint: disable=too-many-return-statements,too-many-branches,too-many-arguments
     defs,
     schema,
     data,
     loc: PdlLocationType,
     *,
+    subject: str = "",
     guessed: bool = False,
 ) -> list[str]:
     """Every way `data` fails `schema`, one independently-located message each.
+
+    `subject` names what is being validated, for the callers where the field
+    the location points at is not it: `pdl_schema_validator` checks a block's
+    *result* against the type its `spec:` declared, with a location ending in
+    `spec`. It travels only as far as the node it describes -- through a `$ref`,
+    a nullable unwrap or a union branch -- and not into properties or items,
+    where the field name is the right subject again.
 
     `guessed` records that `schema` was **chosen** for this data by counting
     shared field names rather than determined by a tag -- see
@@ -576,59 +948,39 @@ def analyze_errors(  # noqa: C901  # pylint: disable=too-many-return-statements
         return []  # anything matches type Any
 
     if is_base_type(schema):
-        if "type" in schema:
-            the_type = json_types_convert[schema["type"]]
-            if (
-                the_type is None
-                and data is not None
-                or not isinstance(data, the_type)  # type: ignore
-            ):
-                ret.append(
-                    located_message(
-                        loc,
-                        str(data) + " should be of type " + str(the_type),
-                        has_body=False,
-                    )
-                )
-        if "enum" in schema:
-            if data not in schema["enum"]:
-                ret.append(
-                    located_message(
-                        loc,
-                        str(data) + " should be one of: " + str(schema["enum"]),
-                        has_body=False,
-                    )
-                )
+        the_type = json_types_convert.get(schema.get("type"))
+        if "type" in schema and not is_of_type(the_type, data):
+            ret.append(wrong_type_message(defs, schema, data, loc, subject))
+        elif "enum" in schema and as_validated(data, loc) not in schema["enum"]:
+            ret.append(enumerated_value_message(defs, schema, data, loc))
+        elif "const" in schema and as_validated(data, loc) != schema["const"]:
+            ret.append(enumerated_value_message(defs, schema, data, loc))
 
     elif "$ref" in schema:
         ref_string = schema["$ref"].split("/")[2]
         ref_type = defs[ref_string]
-        ret += analyze_errors(defs, ref_type, data, loc, guessed=guessed)
+        ret += analyze_errors(
+            defs, ref_type, data, loc, subject=subject, guessed=guessed
+        )
 
     elif is_array(schema):
         if not isinstance(data, list):
-            ret.append(
-                located_message(loc, str(data) + " should be a list", has_body=False)
-            )
+            ret.append(not_a_list_message(defs, schema, data, loc, subject))
         else:
-            for i, item in enumerate(data):
-                newloc = append(loc, "[" + str(i) + "]")
-                ret += analyze_errors(
-                    defs, schema["items"], item, newloc, guessed=guessed
-                )
+            ret += analyze_list(defs, schema, data, loc, subject, guessed=guessed)
 
     elif is_object(schema):
         if not isinstance(data, dict):
-            ret.append(
-                located_message(loc, str(data) + " should be an object", has_body=False)
-            )
+            ret.append(not_a_mapping_message(defs, schema, data, loc, subject))
         else:
             if "required" in schema.keys():
                 required_fields = schema["required"]
                 for missing in [f for f in required_fields if f not in data]:
                     ret.append(
                         located_message(
-                            loc, "Missing required field: " + missing, has_body=False
+                            loc,
+                            missing_field_message(missing, subject),
+                            has_body=False,
                         )
                     )
             if "properties" in schema.keys():
@@ -673,36 +1025,24 @@ def analyze_errors(  # noqa: C901  # pylint: disable=too-many-return-statements
 
     elif is_any_of(schema):
         schema_alternatives = alternatives(schema)
-        if len(schema_alternatives) == 2 and nullable(schema):
+        if admits_anything(schema):
+            pass  # a member accepts every value, so nothing here can be wrong
+
+        elif len(schema_alternatives) == 2 and nullable(schema):
             ret += analyze_errors(
-                defs, get_non_null_type(schema), data, loc, guessed=guessed
+                defs,
+                get_non_null_type(schema),
+                data,
+                loc,
+                subject=subject,
+                guessed=guessed,
             )
 
         elif not isinstance(data, dict) and not isinstance(data, list):
-            the_type = convert_to_json_type(type(data))
-            the_type_exists = False
-            for item in schema_alternatives:
-                if item == {}:
-                    the_type_exists = True
-                if "type" in item and item["type"] == the_type:
-                    the_type_exists = True
-                if "enum" in item and data in item["enum"]:
-                    the_type_exists = True
-                if "$ref" in item:
-                    ref_string = item["$ref"].split("/")[2]
-                    ref_type = defs[ref_string]
-                    errs = analyze_errors(defs, ref_type, data, loc)
-                    the_type_exists = len(errs) == 0
-                if the_type_exists:
-                    break
-            if not the_type_exists:
-                ret.append(
-                    located_message(
-                        loc,
-                        str(data) + " should be of type " + str(schema),
-                        has_body=False,
-                    )
-                )
+            if not any(
+                scalar_matches(defs, item, data, loc) for item in schema_alternatives
+            ):
+                ret.append(scalar_union_message(defs, schema, data, loc, subject))
 
         elif isinstance(data, list):
             found = None
@@ -710,13 +1050,11 @@ def analyze_errors(  # noqa: C901  # pylint: disable=too-many-return-statements
                 if is_array(item):
                     found = item
             if found is not None:
-                ret += analyze_errors(defs, found, data, loc, guessed=guessed)
-            else:
-                ret.append(
-                    located_message(
-                        loc, str(data) + " should not be a list", has_body=False
-                    )
+                ret += analyze_errors(
+                    defs, found, data, loc, subject=subject, guessed=guessed
                 )
+            else:
+                ret.append(no_array_member_message(defs, schema, data, loc, subject))
 
         elif isinstance(data, dict):
             union = discriminated_union(defs, schema) or deferred_union(defs, schema)
@@ -734,7 +1072,9 @@ def analyze_errors(  # noqa: C901  # pylint: disable=too-many-return-statements
                     ]
                 # The tag selected the branch, so it adds no guess of its own;
                 # one made above it still stands.
-                return ret + analyze_errors(defs, branch, data, loc, guessed=guessed)
+                return ret + analyze_errors(
+                    defs, branch, data, loc, subject=subject, guessed=guessed
+                )
 
             bare = _bare_contribute_targets(defs, schema, data, loc)
             if bare:
@@ -755,20 +1095,18 @@ def analyze_errors(  # noqa: C901  # pylint: disable=too-many-return-statements
                 # No member names these keys, and one takes keys of the user's
                 # choosing: `contribute: [{context: {value: x}}]`. Its values
                 # are what can be wrong, and if none is, nothing here is.
-                ret += analyze_errors(defs, open_mapping, data, loc, guessed=guessed)
+                ret += analyze_errors(
+                    defs, open_mapping, data, loc, subject=subject, guessed=guessed
+                )
 
             elif match_ref == {}:
-                ret.append(
-                    located_message(
-                        loc,
-                        str(data) + " should be of type: " + str(schema),
-                        has_body=False,
-                    )
-                )
+                ret.append(wrong_type_message(defs, schema, data, loc, subject))
 
             else:
                 # `guessed=True`, and it is not an accident of this call: nothing
                 # in the data *selected* `match_ref`, a field count did, and the
                 # count is frequently a tie. See `_correction_pool`.
-                ret += analyze_errors(defs, match_ref, data, loc, guessed=True)
+                ret += analyze_errors(
+                    defs, match_ref, data, loc, subject=subject, guessed=True
+                )
     return ret

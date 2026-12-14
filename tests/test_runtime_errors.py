@@ -79,7 +79,7 @@ spec: integer
         exec_str(prog_str)
     assert (
         str(exc.value.message)
-        == "Type errors during spec checking:\n<program>:3:1 - Hello should be of type <class 'int'>\n  in spec"
+        == "Type errors during spec checking:\n<program>:3:1 - the block's result should be an integer, but `Hello` is a string\n  in spec"
     )
 
 

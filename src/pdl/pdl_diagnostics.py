@@ -1416,13 +1416,6 @@ def _scalar_text(value: Any) -> str:
     return _yaml_scalar(value)
 
 
-def _caret(line: int | None, col: int | None, source: str | None) -> list[Span]:
-    """One unlabelled primary span, or none when there is nothing to point into."""
-    if line is None or source is None or not 1 <= line <= len(source.split("\n")):
-        return []
-    return [Span(line=line, col=col, primary=True)]
-
-
 def no_block_kind_diagnostics(  # pylint: disable=too-many-arguments
     *,
     value: Mapping[str, Any],
@@ -1559,16 +1552,13 @@ def field_not_allowed_diagnostic(
     )
 
 
-def unknown_tag_diagnostic(  # pylint: disable=too-many-arguments
+def unknown_tag_diagnostic(
     *,
     written: Any,
     key: str,
     headline: str,
     rule: str,
     known: Sequence[str],
-    line: int | None,
-    col: int | None,
-    source: str | None,
 ) -> Diagnostic:
     """E-SCHEMA-006. A discriminator whose value names no branch of its union.
 
@@ -1581,8 +1571,6 @@ def unknown_tag_diagnostic(  # pylint: disable=too-many-arguments
     return Diagnostic(
         code="E-SCHEMA-006",
         message=headline.format(value=shown, key=key),
-        spans=_caret(line, col, source),
-        source=source,
         notes=[Note("rule", rule.format(names=_oxford(known, "and"), key=key))],
         suggestions=(
             [Suggestion(f"did you mean `{key}: {close[0]}`?")] if close else []
@@ -1590,27 +1578,28 @@ def unknown_tag_diagnostic(  # pylint: disable=too-many-arguments
     )
 
 
-def scalar_value_diagnostic(  # pylint: disable=too-many-arguments
+def scalar_value_diagnostic(
     *,
     value: Any,
     field_name: str | None,
     accepted: Sequence[Any],
-    line: int | None,
-    col: int | None,
-    source: str | None,
+    mapping_keys: Sequence[str] = (),
 ) -> Diagnostic:
     """E-SCHEMA-005. A scalar that is not one of the values its field accepts.
 
-    The caret carries no label: the mark PDL holds for a mapping entry is its
-    *key*, so the caret sits under the field name while the offending token is
-    the value beside it, and a label there would name the wrong word.
+    The rule lists what is accepted; the only `help:` is a near miss, since
+    "use one of these" would repeat the rule.
     """
     if field_name:
         message = f"`{_scalar_text(value)}` is not a valid value for `{field_name}:`"
-        rule = f"`{field_name}:` accepts {_oxford(accepted)}."
+        rule = f"`{field_name}:` accepts {_oxford(accepted)}"
     else:
         message = f"`{_scalar_text(value)}` is not a valid value here"
-        rule = f"This field accepts {_oxford(accepted)}."
+        rule = f"This field accepts {_oxford(accepted)}"
+    if mapping_keys:
+        # `regex:` with the colon: it is a key, and a bare `regex` reads as a value.
+        rule += f", or a mapping with a {_oxford([k + ':' for k in mapping_keys])} key"
+    rule += "."
 
     close = difflib.get_close_matches(
         _scalar_text(value),
@@ -1618,24 +1607,17 @@ def scalar_value_diagnostic(  # pylint: disable=too-many-arguments
         n=1,
         cutoff=_NEAR_MISS_CUTOFF,
     )
+    suggestions = []
     if close and field_name:
-        suggestion = Suggestion(f"did you mean `{field_name}: {close[0]}`?")
+        suggestions.append(Suggestion(f"did you mean `{field_name}: {close[0]}`?"))
     elif close:
-        suggestion = Suggestion(f"did you mean `{close[0]}`?")
-    elif field_name:
-        suggestion = Suggestion(
-            f"remove `{field_name}:`, or use one of {_oxford(accepted)}."
-        )
-    else:
-        suggestion = Suggestion(f"use one of {_oxford(accepted)}.")
+        suggestions.append(Suggestion(f"did you mean `{close[0]}`?"))
 
     return Diagnostic(
         code="E-SCHEMA-005",
         message=message,
-        spans=_caret(line, col, source),
-        source=source,
         notes=[Note("rule", rule)],
-        suggestions=[suggestion],
+        suggestions=suggestions,
     )
 
 
@@ -1659,4 +1641,225 @@ def bare_contribute_target_diagnostic(keys: Sequence[str]) -> Diagnostic:
                 f"write {items} as {'items' if plural else 'an item'} of the list."
             )
         ],
+    )
+
+
+# --------------------------------------------------------------------------
+# Shapes and types: E-SCHEMA-004, E-SCHEMA-006, E-SCHEMA-009
+#
+# A value of the wrong type or shape, said in PDL's words rather than Python's
+# (`42 should be of type <class 'str'>`) or JSON Schema's (`should be of type
+# {'anyOf': [...]}`). The value is quoted as the user wrote it, in YAML, not
+# as a Python repr. A `help:` is offered only when it is a rewrite of the
+# user's own value that the analyzer has checked against the schema.
+# --------------------------------------------------------------------------
+
+_YAML_SHAPES: tuple[tuple[type | tuple[type, ...], str], ...] = (
+    # `bool` before `int`, because it is a subclass of it.
+    (bool, "boolean"),
+    (int, "integer"),
+    (float, "number"),
+    (str, "string"),
+    ((list, tuple), "list"),
+    (dict, "mapping"),
+)
+"""YAML's shapes in the words PDL's documentation uses for them."""
+
+
+def _yaml_shape(value: Any) -> str:
+    if value is None:
+        return "null"
+    for kinds, name in _YAML_SHAPES:
+        if isinstance(value, kinds):
+            return name
+    return "value"
+
+
+def _with_article(word: str) -> str:
+    return ("an " if word[:1] in "aeiou" else "a ") + word
+
+
+def yaml_value(value: Any) -> str:
+    """The value as YAML on one line, or `""` when it is too long to show."""
+    if isinstance(value, (dict, list, tuple)):
+        return _flow_value(value)
+    text = _scalar_text(value)
+    return text if text and len(text) <= _VALUE_MAX and "\n" not in text else ""
+
+
+def _subject(field_name: str | None, subject: str) -> str:
+    """What the claim is about.
+
+    The field name comes from the location the analyzer is walking, which is
+    right for PDL's own schema. It is not right when a value the program
+    *produced* is checked against a type it declared: the location then ends in
+    `spec`, and "`spec:` should be a list" would blame the declaration for the
+    result. Those callers pass `subject`, and it wins.
+    """
+    if subject:
+        return subject
+    if field_name:
+        return f"`{field_name}:`"
+    return "this value"
+
+
+def _found(value: Any) -> str:
+    """`` `result` is a string ``, or the shape alone when the value is too big."""
+    shown = yaml_value(value)
+    shape = _with_article(_yaml_shape(value))
+    return f"`{shown}` is {shape}" if shown else f"it is {shape}"
+
+
+def _rewrite(text: str, field_name: str | None, rewritten: str) -> list[Suggestion]:
+    if not rewritten or not field_name:
+        return []
+    return [Suggestion(text, f"{field_name}: {rewritten}")]
+
+
+def wrong_type_diagnostic(
+    *,
+    field_name: str | None,
+    subject: str = "",
+    value: Any,
+    expected: Sequence[str],
+    key_names: Sequence[str] = (),
+) -> Diagnostic:
+    """E-SCHEMA-004. A value of a type the field does not take.
+
+    `expected` is the shapes the field takes, in PDL's words. `key_names` are
+    the keys of its mapping form, when it has one with fixed keys: the one
+    piece of the schema a reader can act on.
+    """
+    subj = _subject(field_name, subject)
+    words = [_with_article(word) for word in expected]
+    if len(words) > 1:
+        listed = ", ".join(words[:-1]) + " or " + words[-1]
+    else:
+        listed = "".join(words)
+    if listed:
+        message = f"{subj} should be {listed}, but {_found(value)}"
+    else:
+        message = f"{subj} has a value PDL does not accept: {_found(value)}"
+    notes = []
+    if key_names and "mapping" in expected:
+        notes.append(
+            Note("rule", f"As a mapping, {subj} takes the keys {_oxford(key_names)}.")
+        )
+    return Diagnostic(code="E-SCHEMA-004", message=message, notes=notes)
+
+
+def list_expected_diagnostic(
+    *, field_name: str | None, subject: str = "", value: Any, wrapped: str = ""
+) -> Diagnostic:
+    """E-SCHEMA-009. A value where a list of them is wanted: `contribute: result`.
+
+    `wrapped` is the user's value in a one-element list, already checked.
+    """
+    subj = _subject(field_name, subject)
+    return Diagnostic(
+        code="E-SCHEMA-009",
+        message=f"{subj} should be a list, but {_found(value)}",
+        suggestions=_rewrite("put the value in a list:", field_name, wrapped),
+    )
+
+
+def mapping_expected_diagnostic(
+    *, field_name: str | None, subject: str = "", value: Any, merged: str = ""
+) -> Diagnostic:
+    """E-SCHEMA-009. A list or a scalar where a mapping is wanted: `defs:` as a list.
+
+    `merged` is the user's list of single-entry mappings folded into one
+    mapping, already checked. No key and no value is invented.
+    """
+    subj = _subject(field_name, subject)
+    return Diagnostic(
+        code="E-SCHEMA-009",
+        message=f"{subj} should be a mapping, but {_found(value)}",
+        suggestions=_rewrite("write the entries as one mapping:", field_name, merged),
+    )
+
+
+def single_value_diagnostic(  # pylint: disable=too-many-arguments
+    *,
+    field_name: str | None,
+    subject: str = "",
+    value: Any,
+    takes_a_block: bool = False,
+    only: str = "",
+    in_order: str = "",
+) -> Diagnostic:
+    """E-SCHEMA-009. A list in a field that takes one value: `fallback:` as a list.
+
+    `only` is the list's single element, and `in_order` the `text:` block that
+    runs several in sequence; both already checked.
+    """
+    subj = _subject(field_name, subject)
+    expected = "one block" if takes_a_block else "a single value"
+    if only:
+        what = "block" if takes_a_block else "value"
+        suggestions = _rewrite(f"write the one {what} on its own:", field_name, only)
+    else:
+        suggestions = _rewrite(
+            "run them in order from one block:", field_name, in_order
+        )
+    return Diagnostic(
+        code="E-SCHEMA-009",
+        message=f"{subj} should be {expected}, but {_found(value)}",
+        suggestions=suggestions,
+    )
+
+
+def list_length_diagnostic(  # pylint: disable=too-many-arguments
+    *,
+    field_name: str | None,
+    subject: str = "",
+    count: int,
+    minimum: int | None,
+    maximum: int | None,
+    kept: str = "",
+) -> Diagnostic:
+    """E-SCHEMA-009. A list whose length the schema fixes: `jitter: [1, 2, 3]`.
+
+    The subject is the list, not the field: `jitter:` is a number *or* a pair,
+    so "`jitter:` should have 2 items" would be false of the field. `kept` is
+    the user's list cut to the maximum, already checked.
+    """
+    if field_name:
+        subj = f"the list in `{field_name}:`"
+    else:
+        subj = subject or "this list"
+    if minimum is not None and minimum == maximum:
+        want = f"exactly {minimum} items" if minimum != 1 else "exactly one item"
+    elif maximum is not None and count > maximum:
+        want = f"at most {maximum} items" if maximum != 1 else "at most one item"
+    else:
+        want = f"at least {minimum} items" if minimum != 1 else "at least one item"
+    keep = ""
+    if maximum is not None:
+        keep = f"the first {maximum} items" if maximum != 1 else "the first item"
+    return Diagnostic(
+        code="E-SCHEMA-009",
+        message=f"{subj} should have {want}, but it has {count}",
+        suggestions=_rewrite(f"keep {keep}:", field_name, kept),
+    )
+
+
+def schema_rejected_diagnostic(
+    *, field_name: str | None, value: Any, reasons: Sequence[str]
+) -> Diagnostic:
+    """E-SCHEMA-006. A value the validator rejected and the analyzer could not explain.
+
+    The JSON Schema is looser than the model at a few fields, so the analyzer
+    can find nothing wrong with a program pydantic rejects. pydantic's own
+    errors still say where and why; the reasons are quoted as the validator's.
+    """
+    subj = _subject(field_name, "")
+    shown = yaml_value(value)
+    message = f"{subj} has a value PDL does not accept"
+    if shown:
+        message += f": `{shown}`"
+    return Diagnostic(
+        code="E-SCHEMA-006",
+        message=message,
+        notes=[Note("note", f"the validator said: {reason}") for reason in reasons],
     )

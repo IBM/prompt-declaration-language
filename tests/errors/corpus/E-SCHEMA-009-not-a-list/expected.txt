@@ -4,5 +4,7 @@ $ exit: 1
 (empty)
 
 --- stderr ---
-prog.pdl:2:1 - [{'text': 'recovering'}] should not be a list
+prog.pdl:2:1 - `fallback:` should be one block, but `[{text: recovering}]` is a list
   in fallback
+
+  help: write the one block on its own: fallback: {text: recovering}

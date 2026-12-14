@@ -4,5 +4,7 @@ $ exit: 1
 (empty)
 
 --- stderr ---
-prog.pdl:2:1 - [{'greeting': 'hi'}] should be an object
+prog.pdl:2:1 - `defs:` should be a mapping, but `[{greeting: hi}]` is a list
   in defs
+
+  help: write the entries as one mapping: defs: {greeting: hi}
