@@ -44,6 +44,15 @@ OLD_PDLTYPE_TO_JSONSCHEMA_NAME = {
 }
 
 
+_TYPE_WARNINGS: set[str] = set()
+"""The deprecated type names already reported during this program's run."""
+
+
+def reset_type_warnings() -> None:
+    """Start a program's run: report each deprecated type name once again."""
+    _TYPE_WARNINGS.clear()
+
+
 def pdltype_to_jsonschema(
     pdl_type: PdlTypeType, additional_properties: bool
 ) -> dict[str, Any]:
@@ -54,10 +63,19 @@ def pdltype_to_jsonschema(
         case "null" | "boolean" | "string" | "number" | "integer" | "array" | "object":
             schema = {"type": pdl_type}
         case "bool" | "str" | "float" | "int" | "list" | "obj":
-            print(
-                f"Deprecated type syntax: use {OLD_PDLTYPE_TO_JSONSCHEMA_NAME[pdl_type]} instead of {pdl_type}.",
-                file=sys.stderr,
-            )
+            # Once per name and run: a function's types are converted on every
+            # call, so a function called twice used to warn twice.
+            if pdl_type not in _TYPE_WARNINGS:
+                _TYPE_WARNINGS.add(pdl_type)
+                # pylint: disable-next=import-outside-toplevel
+                from .pdl_scheduler import ensure_line_start  # import cycle
+
+                ensure_line_start()
+                print(
+                    f"warning: `{pdl_type}` is a deprecated type name; write "
+                    f"`{OLD_PDLTYPE_TO_JSONSCHEMA_NAME[pdl_type]}` instead.",
+                    file=sys.stderr,
+                )
             schema = {"type": OLD_PDLTYPE_TO_JSONSCHEMA_NAME[pdl_type]}
         case EnumPdlType(enum=choices):
             if pdl_type.__pydantic_extra__ is None:

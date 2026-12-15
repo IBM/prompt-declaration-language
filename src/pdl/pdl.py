@@ -27,6 +27,7 @@ from .pdl_interpreter import InterpreterState, process_prog
 from .pdl_interpreter_state import ScopeType
 from .pdl_parser import parse_dict, parse_file, parse_str
 from .pdl_runner import exec_docker
+from .pdl_schema_utils import reset_type_warnings
 from .pdl_utils import (  # pylint: disable=unused-import # noqa: F401
     Ref,
     validate_scope,
@@ -112,6 +113,7 @@ def exec_program(
         scope = ScopeType(scope or {})
     loc = loc or empty_block_location
     initial_scope = {"pdl_model_default_parameters": get_default_model_parameters()}
+    reset_type_warnings()
     future_result, _, future_scope, trace = process_prog(
         state, scope | initial_scope, prog, loc
     )

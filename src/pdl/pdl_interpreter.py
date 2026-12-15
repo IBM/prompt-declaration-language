@@ -184,6 +184,7 @@ from .pdl_location_utils import (
     located_message,
     nested_source_name,
     split_located,
+    with_chain_note,
 )
 from .pdl_parser import (
     PDLOSParseError,
@@ -194,10 +195,12 @@ from .pdl_parser import (
 )
 from .pdl_python_repl import PythonREPL
 from .pdl_scheduler import (
+    ensure_line_start,
+    note_written,
     yield_background,
     yield_result,
 )
-from .pdl_schema_utils import get_json_schema
+from .pdl_schema_utils import get_json_schema, reset_type_warnings
 from .pdl_schema_validator import type_check_args, type_check_spec
 from .pdl_utils import (
     GeneratorWrapper,
@@ -287,12 +290,14 @@ def generate(
             run_state = state.model_copy(update={"debug": True})
         else:
             run_state = state
+        reset_type_warnings()
         future_result, _, _, trace = process_prog(run_state, initial_scope, prog, loc)
         result = future_result.result()
         if not run_state.yield_background and not run_state.yield_result:
             print(stringify(result))
         else:
             print()
+            note_written("\n")
         if trace_file:
             write_trace(trace_file, trace)
     except PDLParseError as exc:
@@ -301,6 +306,7 @@ def generate(
             print_debug_traceback(exc)
         return 1
     except PDLRuntimeError as exc:
+        ensure_line_start()
         print(runtime_error_text(exc), file=sys.stderr)
         if debug:
             print_debug_traceback(exc)
@@ -308,6 +314,7 @@ def generate(
             write_trace(trace_file, exc.pdl__trace)
         return 1
     except RecursionError as exc:
+        ensure_line_start()
         call_loc = getattr(exc, RECURSION_LOC, None)
         if call_loc is None:
             print(f"{pdl_file} - {RECURSION_MESSAGE}", file=sys.stderr)
@@ -345,6 +352,7 @@ def print_debug_retry(
         message = runtime_error_text(exc)
     else:
         message = located_message(loc, f"{type(exc).__name__}: {exc}")
+    ensure_line_start()
     print(f"{header}\n{message}\n", file=sys.stderr)
 
 
@@ -2878,6 +2886,19 @@ def process_call_code(
                     trace=block.model_copy(update={"code": code_s}),
                     source_exception=exc,
                 ) from exc
+            except PDLRuntimeError as exc:
+                # Reported where it is in the generated program, which is not
+                # a file the reader has: the note says which block ran it.
+                raise PDLRuntimeError(
+                    with_chain_note(
+                        runtime_error_text(exc),
+                        "in the program run by `lang: pdl` at",
+                        _marked_path(loc, "code"),
+                    ),
+                    loc=None,
+                    trace=block.model_copy(update={"code": code_s}),
+                    source_exception=exc,
+                ) from exc
             except Exception as exc:
                 raise PDLRuntimeError(
                     f"PDL Code error: {repr(exc)}",
@@ -3247,7 +3268,7 @@ def process_call(
             )
         except PDLRuntimeError as exc:
             raise PDLRuntimeError(
-                exc.message,
+                with_chain_note(exc.message, "called from", _marked_path(loc, "call")),
                 loc=exc.loc or closure.pdl__location,
                 trace=block.model_copy(update={"pdl__trace": exc.pdl__trace}),
                 source_exception=exc,
@@ -3373,7 +3394,17 @@ def process_include(
     except PDLRuntimeProcessBlocksError as exc:
         trace = block.model_copy(update={"pdl__trace": exc.blocks})
         raise PDLRuntimeError(
-            exc.message, loc=exc.loc or loc, trace=trace, source_exception=exc
+            with_chain_note(exc.message, "included by", _marked_path(loc, "include")),
+            loc=exc.loc or loc,
+            trace=trace,
+            source_exception=exc,
+        ) from exc
+    except PDLRuntimeError as exc:
+        raise PDLRuntimeError(
+            with_chain_note(exc.message, "included by", _marked_path(loc, "include")),
+            loc=exc.loc or loc,
+            trace=block.model_copy(update={"pdl__trace": exc.pdl__trace}),
+            source_exception=exc,
         ) from exc
 
 
@@ -3483,7 +3514,17 @@ def process_import(
     except PDLRuntimeProcessBlocksError as exc:
         trace = block.model_copy(update={"pdl__trace": exc.blocks})
         raise PDLRuntimeError(
-            exc.message, loc=exc.loc or loc, trace=trace, source_exception=exc
+            with_chain_note(exc.message, "included by", _marked_path(loc, "include")),
+            loc=exc.loc or loc,
+            trace=trace,
+            source_exception=exc,
+        ) from exc
+    except PDLRuntimeError as exc:
+        raise PDLRuntimeError(
+            with_chain_note(exc.message, "included by", _marked_path(loc, "include")),
+            loc=exc.loc or loc,
+            trace=block.model_copy(update={"pdl__trace": exc.pdl__trace}),
+            source_exception=exc,
         ) from exc
 
 

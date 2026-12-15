@@ -693,3 +693,31 @@ def located_message(
     if path:
         out += "\n  in " + path
     return out + newline + rest
+
+
+def with_chain_note(message: str, kind: str, loc: PdlLocationType | None) -> str:
+    """`message` with a `note:` line naming the block it was reached through.
+
+        prog.pdl:5:7 - Error during the evaluation of ${ nope }: ...
+          in defs.f.return
+          note: called from prog.pdl:9:5 (in text[0].call)
+
+    An error in a function body or an included file is reported where it is,
+    which says nothing of the `call:` or `include:` that ran it. Each level
+    adds a note, innermost first; a note that repeats the one before it (a
+    function calling itself) is left out.
+    """
+    if loc is None or not loc.line:
+        return message
+    where = get_loc_string(loc).rstrip(" -")
+    path = join_path(loc.path)
+    if path:
+        where += f" (in {path})"
+    note = f"  note: {kind} {where}"
+    if message.endswith(note):
+        return message
+    last_line = message.rsplit("\n", 1)[-1]
+    if "\n\n" in message and not last_line.startswith("  note: "):
+        # After a body (an excerpt, a help line), keep the blank line before it.
+        return message.rstrip("\n") + "\n\n" + note
+    return message + "\n" + note
