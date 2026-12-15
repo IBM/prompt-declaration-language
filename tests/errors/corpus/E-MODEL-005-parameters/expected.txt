@@ -4,4 +4,7 @@ $ exit: 1
 (empty)
 
 --- stderr ---
-prog.pdl:1:1 - Error during 'ollama/granite' model call: AssertionError()
+prog.pdl:3:1 - `parameters:` should be a mapping, but `temperature=0` is a string
+  in parameters
+
+  help: write it as a mapping: parameters: {temperature: 0}
