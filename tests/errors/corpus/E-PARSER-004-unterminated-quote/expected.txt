@@ -1,7 +1,13 @@
-$ exit: 0
+$ exit: 1
 
 --- stdout ---
-[["a", "b", "c"], ["unterminated,1\nx,y\n"]]
+(empty)
 
 --- stderr ---
-(empty)
+prog.pdl:5:1 - `parser: csv` found a quoted field that is never closed
+  in parser
+
+output:2 | "unterminated,1
+         | ^ this quote is never closed
+
+  help: add the closing `"`, or remove the opening one.
