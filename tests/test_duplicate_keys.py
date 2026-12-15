@@ -98,12 +98,54 @@ def test_two_repeated_keys_in_one_mapping_name_each_other():
 
 
 def test_a_merge_key_may_be_written_twice():
-    """`<<:` is not a mapping entry, and PyYAML's `flatten_mapping` honours
-    every one. Two of them are a union that loses nothing, so treating them as a
-    repeat would reject a program that works."""
+    """`<<:` is not a mapping entry. Two of them are a union that loses
+    nothing, so treating them as a repeat would reject a program that works.
+
+    PyYAML 6.0.5 keeps only the last one; `load_with_marks` applies both on
+    every version."""
     source = "x: &x {a: 1}\ny: &y {b: 2}\nz:\n  <<: *x\n  <<: *y\n"
     assert find_duplicate_keys(compose(source)) == []
     assert load_with_marks(source)[0]["z"] == {"a": 1, "b": 2}
+
+
+ANCHORS = "x: &x {a: 1, k: x}\ny: &y {b: 2, k: y}\nc: &c {c: 3, k: c}\n"
+
+
+@pytest.mark.parametrize(
+    "body, expected",
+    [
+        # A later merge wins a key both give.
+        ("<<: *x\n  <<: *y", {"a": 1, "b": 2, "k": "y"}),
+        ("<<: *y\n  <<: *x", {"b": 2, "a": 1, "k": "x"}),
+        # An explicit key wins over every merge, wherever it is written.
+        ("<<: *x\n  k: own\n  <<: *y", {"a": 1, "b": 2, "k": "own"}),
+        # A list keeps its own rule, earlier item first; a later `<<:` still wins.
+        ("<<: [*x, *y]\n  <<: *c", {"a": 1, "b": 2, "c": 3, "k": "c"}),
+        ("<<: *c\n  <<: {d: 4}", {"c": 3, "k": "c", "d": 4}),
+    ],
+)
+def test_repeated_merge_keys_mean_the_same_on_every_pyyaml(body, expected):
+    assert load_with_marks(f"{ANCHORS}z:\n  {body}\n")[0]["z"] == expected
+
+
+def test_repeated_merge_keys_keep_the_written_order():
+    source = "s: &s {role: helper, tone: plain}\nz:\n  <<: *s\n  <<: {extra: 1}\n"
+    assert list(load_with_marks(source)[0]["z"]) == ["role", "tone", "extra"]
+
+
+def test_a_merged_mapping_may_itself_repeat_merge_keys():
+    source = (
+        "x: &x {a: 1}\n"
+        "y: &y {<<: *x, b: 2}\n"
+        "w: &w {<<: *x, <<: *y, d: 4}\n"
+        "z:\n  <<: *w\n  <<: {e: 5}\n  f: 6\n"
+    )
+    assert load_with_marks(source)[0]["z"] == {"a": 1, "b": 2, "d": 4, "e": 5, "f": 6}
+
+
+def test_a_merge_of_a_scalar_is_still_reported_by_pyyaml():
+    with pytest.raises(yaml.constructor.ConstructorError):
+        load_with_marks("x: &x {a: 1}\nz:\n  <<: *x\n  <<: 3\n")
 
 
 def test_a_merged_key_may_be_overridden_explicitly():
