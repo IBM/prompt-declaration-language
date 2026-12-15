@@ -154,6 +154,7 @@ from .pdl_diagnostics import (
     contribute_keys_diagnostic,
     contribute_not_aggregator_diagnostic,
     contribute_unknown_diagnostic,
+    expression_text,
     for_lengths_diagnostic,
     for_not_a_list_diagnostic,
     max_iterations_diagnostic,
@@ -171,6 +172,7 @@ from .pdl_diagnostics import (
     parser_yaml_diagnostic,
     program_read_diagnostic,
     read_file_diagnostic,
+    undefined_value_text,
     wrap,
     wrong_type_diagnostic,
 )
@@ -2164,6 +2166,24 @@ def process_expr(  # pylint: disable=too-many-return-statements
 _ProcessExprT = TypeVar("_ProcessExprT")
 
 
+def _scope_names(scope: ScopeType) -> list[str]:
+    """The variables a user may have meant, for a near miss on an undefined one.
+
+    PDL's own entries are left out: `stdlib` and the reserved `pdl_` names.
+    """
+    return [
+        name
+        for name in scope.keys()
+        if isinstance(name, str) and name != "stdlib" and not name.startswith("pdl_")
+    ]
+
+
+def _expression_error_text(exc: Exception, scope: ScopeType) -> str:
+    if isinstance(exc, UndefinedError):
+        return undefined_value_text(str(exc), _scope_names(scope))
+    return str(exc)
+
+
 def _process_expr(  # pylint: disable=too-many-return-statements
     scope: ScopeType, expr: ExpressionType[_ProcessExprT], loc: PdlLocationType
 ) -> _ProcessExprT:
@@ -2226,7 +2246,9 @@ def _process_expr(  # pylint: disable=too-many-return-statements
             raise exc from exc
         except TemplateSyntaxError as exc:
             raise PDLRuntimeExpressionError(
-                f"Syntax error in {expr}: {exc}", loc, source_exception=exc
+                f"Syntax error in {expression_text(expr)}: {exc}",
+                loc,
+                source_exception=exc,
             ) from exc
         except RecursionError:
             # Not an error of this expression: Python's limit, reached here by
@@ -2236,7 +2258,8 @@ def _process_expr(  # pylint: disable=too-many-return-statements
             raise
         except Exception as exc:
             raise PDLRuntimeExpressionError(
-                f"Error during the evaluation of {expr}: {exc}",
+                f"Error during the evaluation of {expression_text(expr)}: "
+                f"{_expression_error_text(exc, scope)}",
                 loc,
                 source_exception=exc,
             ) from exc

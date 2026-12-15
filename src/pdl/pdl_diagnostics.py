@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import difflib
 import json
+import re
 import textwrap
 import unicodedata
 from dataclasses import dataclass, field
@@ -2500,3 +2501,82 @@ def object_item_diagnostic(value: Any, *, iteration: int | None = None) -> Diagn
 RECURSION_MESSAGE = "the program recursed too deeply and was stopped"
 """E-RUNTIME-015. Python's recursion limit was reached, typically by a
 function that calls itself without end."""
+
+
+# --------------------------------------------------------------------------
+# Expressions: E-EXPR-001, E-EXPR-003
+# --------------------------------------------------------------------------
+
+_EXPR_MAX = 60
+
+_UNDEFINED_NAME = re.compile(r"'(?P<name>[^']+)' is undefined")
+_NO_ATTRIBUTE = re.compile(
+    r"'?(?P<kind>\w+)(?: object)?'? has no attribute '(?P<attr>[^']*)'"
+)
+_NO_ELEMENT = re.compile(r"(?P<kind>\w+)(?: object)? has no element (?P<index>.+)")
+
+_PYTHON_KIND_NAMES = {
+    "dict": "mapping",
+    "list": "list",
+    "tuple": "list",
+    "str": "string",
+    "int": "integer",
+    "float": "number",
+    "bool": "boolean",
+}
+
+
+def expression_text(expr: str) -> str:
+    """An expression as quoted in a message header, on one line.
+
+    A template written as a block scalar carries newlines; quoted raw, it split
+    the header, and the `in` line landed in the middle of the message.
+    """
+    if "\n" not in expr:
+        return expr
+    return clip_line(" ".join(expr.split()), _EXPR_MAX)
+
+
+def _kind_name(kind: str) -> str:
+    name = _PYTHON_KIND_NAMES.get(kind)
+    return _with_article(name) if name else f"a Python `{kind}`"
+
+
+def undefined_value_text(text: str, names: Sequence[str]) -> str:
+    """Jinja's message for an undefined value, in PDL's words.
+
+    `text` is the message of Jinja's `UndefinedError`; `names` are the
+    variables in scope, for a near miss on an undefined name. A message of
+    another shape is returned as it is.
+    """
+    undefined = _UNDEFINED_NAME.fullmatch(text)
+    if undefined:
+        close = difflib.get_close_matches(undefined["name"], names, n=1, cutoff=0.7)
+        return f"{text}\n\n  help: did you mean `{close[0]}`?" if close else text
+    attribute = _NO_ATTRIBUTE.fullmatch(text)
+    if attribute:
+        return _no_attribute_text(attribute["kind"], attribute["attr"])
+    element = _NO_ELEMENT.fullmatch(text)
+    if element:
+        return _no_element_text(element["kind"], element["index"])
+    return text
+
+
+def _no_attribute_text(kind: str, attr: str) -> str:
+    if kind == "None":
+        return f"the value is null, so it has no `{attr}`"
+    if kind == "dict":
+        return f"the mapping has no key `{attr}`"
+    return f"{_kind_name(kind)} has no attribute `{attr}`"
+
+
+def _no_element_text(kind: str, index: str) -> str:
+    if kind == "None":
+        return f"the value is null, so it has no item {index}"
+    if kind == "dict":
+        return f"the mapping has no key `{index}`"
+    if kind == "str":
+        return f"the string has no character at index {index}"
+    if kind in ("list", "tuple"):
+        return f"the list has no item at index {index}"
+    return f"{_kind_name(kind)} has no item {index}"

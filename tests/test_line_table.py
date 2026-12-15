@@ -256,6 +256,7 @@ line19 = {
         "",
         "tests/data/line/hello19.pdl:6:3 - Error during the evaluation of ${ models }: 'models' is undefined",
         "  in text[1].model",
+        "  help: did you mean `model`?",
     ],
 }
 
@@ -326,6 +327,7 @@ line24 = {
         "",
         "tests/data/line/hello24.pdl:25:5 - Error during the evaluation of Hello,${ GEN1 }: 'GEN1' is undefined",
         "  in text[3].args.sentence",
+        "  help: did you mean `GEN`?",
     ],
 }
 
@@ -385,6 +387,7 @@ line28 = {
         "",
         "tests/data/line/hello28.pdl:9:3 - Error during the evaluation of ${ QUESTION1 }: 'QUESTION1' is undefined",
         "  in text[2]",
+        "  help: did you mean `QUESTION`?",
     ],
 }
 
@@ -399,6 +402,7 @@ line29 = {
         "",
         "tests/data/line/hello29.pdl:10:5 - Error during the evaluation of ${ QUESTION1 }: 'QUESTION1' is undefined",
         "  in text[2].data.x",
+        "  help: did you mean `QUESTION`?",
     ],
 }
 
