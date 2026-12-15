@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import (
     IO,
     Any,
+    Callable,
     Generator,
     Iterable,
     Sequence,
@@ -144,6 +145,7 @@ from .pdl_context import (
     ensure_context,
 )
 from .pdl_diagnostics import (
+    RECURSION_MESSAGE,
     Diagnostic,
     code_missing_result_diagnostic,
     code_raised_diagnostic,
@@ -154,8 +156,10 @@ from .pdl_diagnostics import (
     contribute_unknown_diagnostic,
     for_lengths_diagnostic,
     for_not_a_list_diagnostic,
+    max_iterations_diagnostic,
     model_input_diagnostic,
     model_parameters_diagnostic,
+    object_item_diagnostic,
     parser_csv_limit_diagnostic,
     parser_csv_quote_diagnostic,
     parser_failed_diagnostic,
@@ -303,6 +307,15 @@ def generate(
         if trace_file and exc.pdl__trace is not None:
             write_trace(trace_file, exc.pdl__trace)
         return 1
+    except RecursionError as exc:
+        call_loc = getattr(exc, RECURSION_LOC, None)
+        if call_loc is None:
+            print(f"{pdl_file} - {RECURSION_MESSAGE}", file=sys.stderr)
+        else:
+            print(located_message(call_loc, RECURSION_MESSAGE), file=sys.stderr)
+        if debug:
+            print_debug_traceback(exc)
+        return 1
     return 0
 
 
@@ -311,6 +324,10 @@ def runtime_error_text(exc: PDLRuntimeError) -> str:
     if exc.loc is None:
         return exc.message
     return located_message(exc.loc, exc.message)
+
+
+RECURSION_LOC = "pdl__loc"
+"""The attribute of a `RecursionError` holding the innermost call block's location."""
 
 
 DEBUG_HEADER = "--- debug: Python traceback ---"
@@ -1425,7 +1442,9 @@ def process_structured_block(
             )
             iteration_state = iteration_state_init
             block, items, length = _evaluate_for_field(scope, block, loc)
-            block, max_iterations = _evaluate_max_iterations_field(scope, block, loc)
+            block, max_iterations = _evaluate_max_iterations_field(
+                scope, block, loc, lambda n: 0 >= n
+            )
             block = _evaluate_join_field(scope, block, loc)
             repeat_loc = append(loc, "repeat")
             iidx = 0
@@ -1500,7 +1519,9 @@ def process_structured_block(
                     trace=trace,
                     source_exception=exc,
                 ) from exc
-            result = combine_results(block.join, results)
+            result = combine_results(
+                block.join, results, join_loc=_marked_path(loc, "join")
+            )
             if block.context is IndependentEnum.INDEPENDENT:
                 background = saved_background
             if state.yield_result and not iteration_state.yield_result:
@@ -1510,7 +1531,9 @@ def process_structured_block(
             background = DependentContext([])
             iteration_state = state.with_yield_result(False)
             block, items, length = _evaluate_for_field(scope, block, loc)
-            block, max_iterations = _evaluate_max_iterations_field(scope, block, loc)
+            block, max_iterations = _evaluate_max_iterations_field(
+                scope, block, loc, range
+            )
             block = _evaluate_join_field(scope, block, loc)
             map_loc = append(loc, "map")
             try:
@@ -1561,7 +1584,9 @@ def process_structured_block(
                     trace=trace,
                     source_exception=exc,
                 ) from exc
-            result = combine_results(block.join, results)
+            result = combine_results(
+                block.join, results, join_loc=_marked_path(loc, "join")
+            )
             # background = saved_background  # commented because the block do not contribute to the background
             if state.yield_result and not iteration_state.yield_result:
                 yield_result(result.result(), block.kind)
@@ -1641,12 +1666,33 @@ BlockTVarEvalMaxIter = TypeVar("BlockTVarEvalMaxIter", bound=RepeatBlock | MapBl
 
 
 def _evaluate_max_iterations_field(
-    scope: ScopeType, block: BlockTVarEvalMaxIter, loc: PdlLocationType
+    scope: ScopeType,
+    block: BlockTVarEvalMaxIter,
+    loc: PdlLocationType,
+    use: Callable[[Any], Any],
 ) -> Tuple[BlockTVarEvalMaxIter, int | None]:
+    """Evaluate `maxIterations:`, refusing a value the block cannot use.
+
+    `use` is what the block does with the value (`range(n)`, `i >= n`). The
+    field takes an expression, so the schema lets any value through; a value
+    `use` rejects used to surface as a `TypeError` traceback.
+    """
     if block.maxIterations is None:
         max_iterations = None
     else:
         max_iterations, block = process_expr_of(block, "maxIterations", scope, loc)
+        if max_iterations is not None:
+            try:
+                use(max_iterations)
+            except TypeError as exc:
+                msg = max_iterations_diagnostic(max_iterations).text
+                field_loc = _marked_path(loc, "maxIterations")
+                raise PDLRuntimeError(
+                    msg,
+                    loc=field_loc,
+                    trace=ErrorBlock(msg=msg, pdl__location=field_loc, program=block),
+                    source_exception=exc,
+                ) from exc
     return block, max_iterations
 
 
@@ -1827,6 +1873,7 @@ def process_blocks(  # pylint: disable=too-many-arguments,too-many-positional-ar
     background: LazyMessages
     trace: BlockType | list[BlockType]
     results = []
+    item_locs: list[PdlLocationType | None] = []
     if not isinstance(blocks, str) and isinstance(blocks, Sequence):
         # Is a list of blocks
         iteration_state_init = state.with_yield_result(
@@ -1855,6 +1902,7 @@ def process_blocks(  # pylint: disable=too-many-arguments,too-many-positional-ar
                     t,
                 ) = process_block(iteration_state, scope, block, new_loc)
                 results.append(iteration_result)
+                item_locs.append(new_loc)
                 if context == IndependentEnum.DEPENDENT:
                     saved_background = DependentContext(
                         [saved_background, iteration_background]
@@ -1885,21 +1933,48 @@ def process_blocks(  # pylint: disable=too-many-arguments,too-many-positional-ar
             iteration_state, scope, blocks, loc
         )
         results.append(block_result)
-    result = combine_results(join_type, results)
+        item_locs.append(loc)
+    result = combine_results(join_type, results, item_locs=item_locs)
     if state.yield_result and not iteration_state.yield_result:
         yield_result(result, block_kind)
     return result, background, scope, trace
 
 
-def combine_results(join_type: JoinType, results: list[PdlLazy[Any]]):
+def combine_results(
+    join_type: JoinType,
+    results: list[PdlLazy[Any]],
+    *,
+    item_locs: Sequence[PdlLocationType | None] = (),
+    join_loc: PdlLocationType | None = None,
+):
+    """Join the results of a list of blocks or of a loop's iterations.
+
+    `item_locs` are the locations of the blocks of an `object:` list, one per
+    result; `join_loc` is the location of a loop's `join:`. They are used only
+    to report a result that cannot be joined `as: object`.
+    """
     result: Any
     match join_type:
         case JoinArray():
             result = PdlList(results)
         case JoinObject():
             result = PdlDict({})
-            for d in results:
-                result = result | d
+            for i, d in enumerate(results):
+                value = d
+                while isinstance(value, PdlLazy):
+                    value = value.data
+                try:
+                    result = result | value
+                except TypeError as exc:
+                    if i < len(item_locs):
+                        diagnostic = object_item_diagnostic(d.result())
+                        item_loc = item_locs[i]
+                    else:
+                        diagnostic = object_item_diagnostic(d.result(), iteration=i + 1)
+                        item_loc = join_loc
+                    raise PDLRuntimeError(
+                        diagnostic.text, loc=item_loc, source_exception=exc
+                    ) from exc
         case JoinLastOf():
             if len(results) > 0:
                 result = results[-1]
@@ -2145,6 +2220,12 @@ def _process_expr(  # pylint: disable=too-many-return-statements
             raise PDLRuntimeExpressionError(
                 f"Syntax error in {expr}: {exc}", loc, source_exception=exc
             ) from exc
+        except RecursionError:
+            # Not an error of this expression: Python's limit, reached here by
+            # chance, typically in the `args:` of a function that calls itself.
+            # `process_call` and `generate` report it the same way wherever it
+            # is reached.
+            raise
         except Exception as exc:
             raise PDLRuntimeExpressionError(
                 f"Error during the evaluation of {expr}: {exc}",
@@ -3137,33 +3218,47 @@ def process_call(
 ) -> tuple[Any, LazyMessages, ScopeType, CallBlock]:
     result = None
     background: LazyMessages = DependentContext([])
-    args, block = process_expr_of(block, "args", scope, loc)
-    closure, _ = process_expr_of(block, "call", scope, loc)
-
-    if not isinstance(closure, ClosureBlock):
-        msg = f"Type error: {block.call} is of type {type(closure)} but should be a function."
-        if isinstance(closure, str) and isinstance(scope.get(closure), FunctionBlock):
-            msg += " You might want to call `${ " + str(block.call) + " }`."
-        raise PDLRuntimeError(msg, loc=append(loc, "call"), trace=block.model_copy())
-    args_loc = append(loc, "args")
-    type_errors = type_check_args(args, closure.function, args_loc)
-    if len(type_errors) > 0:
-        err_loc, message = _one_located(
-            type_errors, args_loc, f"Type errors during function call to {block.call}:"
-        )
-        raise PDLRuntimeError(message, loc=err_loc, trace=block.model_copy())
-    current_context = scope.data["pdl_context"]
     try:
-        result, background, call_trace = execute_call(
-            state, current_context, closure, args, loc
-        )
-    except PDLRuntimeError as exc:
-        raise PDLRuntimeError(
-            exc.message,
-            loc=exc.loc or closure.pdl__location,
-            trace=block.model_copy(update={"pdl__trace": exc.pdl__trace}),
-            source_exception=exc,
-        ) from exc
+        args, block = process_expr_of(block, "args", scope, loc)
+        closure, _ = process_expr_of(block, "call", scope, loc)
+
+        if not isinstance(closure, ClosureBlock):
+            msg = f"Type error: {block.call} is of type {type(closure)} but should be a function."
+            if isinstance(closure, str) and isinstance(
+                scope.get(closure), FunctionBlock
+            ):
+                msg += " You might want to call `${ " + str(block.call) + " }`."
+            raise PDLRuntimeError(
+                msg, loc=append(loc, "call"), trace=block.model_copy()
+            )
+        args_loc = append(loc, "args")
+        type_errors = type_check_args(args, closure.function, args_loc)
+        if len(type_errors) > 0:
+            err_loc, message = _one_located(
+                type_errors,
+                args_loc,
+                f"Type errors during function call to {block.call}:",
+            )
+            raise PDLRuntimeError(message, loc=err_loc, trace=block.model_copy())
+        current_context = scope.data["pdl_context"]
+        try:
+            result, background, call_trace = execute_call(
+                state, current_context, closure, args, loc
+            )
+        except PDLRuntimeError as exc:
+            raise PDLRuntimeError(
+                exc.message,
+                loc=exc.loc or closure.pdl__location,
+                trace=block.model_copy(update={"pdl__trace": exc.pdl__trace}),
+                source_exception=exc,
+            ) from exc
+    except RecursionError as exc:
+        # Usually a function calling itself without end. The innermost call is
+        # where the limit was reached: tag it for `generate`, in this frame,
+        # since a wrapper frame would lower the depth a program can reach.
+        if getattr(exc, RECURSION_LOC, None) is None:
+            setattr(exc, RECURSION_LOC, loc)
+        raise
     trace = block.model_copy(update={"pdl__trace": call_trace})
     return result, background, scope, trace
 

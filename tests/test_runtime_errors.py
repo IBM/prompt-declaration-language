@@ -144,11 +144,10 @@ args:
 
 
 def test_a_function_that_recurses_without_end_fails():
-    """Stands in for corpus entry E-RUNTIME-015, whose transcript is skipped.
+    """Through the API, corpus entry E-RUNTIME-015 raises `RecursionError`.
 
-    Where Python's recursion limit trips differs between versions, so the text
-    is not stable enough for a golden. What is stable, and what this pins, is
-    that the run fails rather than hanging or succeeding.
+    `pdl` reports it as a diagnostic (the golden); a caller of `exec_str` gets
+    the exception, wherever in the interpreter the limit was reached.
     """
     prog_str = """
 defs:
@@ -163,5 +162,5 @@ call: ${ f }
 args:
   n: 0
 """
-    with pytest.raises(Exception):
+    with pytest.raises(RecursionError):
         exec_str(prog_str)

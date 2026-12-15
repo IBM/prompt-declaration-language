@@ -2343,7 +2343,18 @@ def _found_value(value: Any) -> str:
         return "it is an empty string"
     if _yaml_shape(value) == "value":
         return f"it is a Python `{type(value).__name__}`"
+    if isinstance(value, str) and yaml_value(value) and _reads_as_other_type(value):
+        # `3` would read as a number: quote it, so "is a string" makes sense.
+        return f"`{json.dumps(value)}` is a string"
     return _found(value)
+
+
+def _reads_as_other_type(text: str) -> bool:
+    """Whether `text`, written bare in YAML, would be something else than a string."""
+    try:
+        return not isinstance(yaml.safe_load(text), str)
+    except yaml.YAMLError:
+        return False
 
 
 def for_lengths_diagnostic(*, lengths: Mapping[str, int]) -> Diagnostic:
@@ -2453,3 +2464,39 @@ def read_file_diagnostic(path: Path, exc: Exception) -> Diagnostic:
     else:
         reason = str(exc) or type(exc).__name__
     return Diagnostic(code="E-RUNTIME-004", message=f"cannot read `{path}`: {reason}")
+
+
+# --------------------------------------------------------------------------
+# Values a block cannot use: E-RUNTIME-013, E-RUNTIME-014, E-RUNTIME-015
+# --------------------------------------------------------------------------
+
+
+def max_iterations_diagnostic(value: Any) -> Diagnostic:
+    """E-RUNTIME-013. `maxIterations:` evaluated to something that is not a count."""
+    return Diagnostic(
+        code="E-RUNTIME-013",
+        message=f"`maxIterations:` should be an integer, but {_found_value(value)}",
+    )
+
+
+def object_item_diagnostic(value: Any, *, iteration: int | None = None) -> Diagnostic:
+    """E-RUNTIME-014. A result merged into an object is not a mapping.
+
+    `iteration` is set for a loop joined `as: object`, and is the 1-based
+    iteration that produced the value; otherwise the value is an item of an
+    `object:` list.
+    """
+    found = _found_value(value)
+    if iteration is None:
+        message = f"each item of `object:` should produce a mapping, but {found}"
+    else:
+        message = (
+            "with `join: {as: object}`, each iteration should produce a mapping, "
+            f"but in iteration {iteration} {found}"
+        )
+    return Diagnostic(code="E-RUNTIME-014", message=message)
+
+
+RECURSION_MESSAGE = "the program recursed too deeply and was stopped"
+"""E-RUNTIME-015. Python's recursion limit was reached, typically by a
+function that calls itself without end."""
