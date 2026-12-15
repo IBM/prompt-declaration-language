@@ -204,11 +204,10 @@ def _walk(node: yaml.nodes.Node, path: list[str], out: dict[str, SourceMark]) ->
 MERGE_KEY = "<<"
 """YAML's merge key, and the one key exempt from the duplicate-key rule.
 
-`<<: *anchor` is not a mapping entry; it is an instruction to the constructor,
-and PyYAML's `flatten_mapping` honours **every** one of them in a mapping rather
-than keeping the last. Two `<<:` lines therefore merge two anchors and lose
-nothing, which is precisely the shape the rule below exists to reject -- so
-treating them as a duplicate would break a working program.
+`<<: *anchor` is not a mapping entry; it is an instruction to the constructor.
+Two `<<:` lines merge two anchors and lose nothing (`_fold_merge_keys` makes
+sure of it on every PyYAML version), so treating them as a duplicate would
+break a working program.
 
 The check runs on the composed graph, *before* `construct_document` calls
 `flatten_mapping`, so a key that a merge contributes and the mapping also states
@@ -358,6 +357,62 @@ def find_duplicate_keys(node: yaml.nodes.Node) -> list[DuplicateKey]:
     return sorted(out, key=lambda d: (d.again.line, d.again.col))
 
 
+_MERGE_TAG = "tag:yaml.org,2002:merge"
+
+
+def _fold_merge_keys(
+    loader: yaml.SafeLoader, node: yaml.nodes.Node, visited: set[int]
+) -> None:
+    """Apply a mapping's repeated `<<:` keys the same way on every PyYAML.
+
+    PyYAML has given two `<<:` keys in one mapping three meanings: up to 6.0.3
+    both merges apply and the later one wins a key they share; 6.0.4 keeps the
+    earlier one on a shared key; 6.0.5 drops every merge but the last. This does
+    what 6.0.3 did, before the constructor sees the mapping: each merged mapping
+    is flattened by PyYAML's own `flatten_mapping`, and their pairs are put, in
+    the order the `<<:` keys are written, ahead of the mapping's own pairs. The
+    constructor keeps the last value of a key and the position of its first, so
+    a later merge wins a shared key, an explicit key wins over every merge, and
+    the keys come out in the order they are written.
+
+    A mapping with one `<<:` is left to PyYAML, as is a merge whose value is
+    neither a mapping nor a list, for PyYAML to report as it always has.
+    """
+    if id(node) in visited:
+        return
+    visited.add(id(node))
+    if isinstance(node, yaml.nodes.SequenceNode):
+        for item_node in node.value:
+            _fold_merge_keys(loader, item_node, visited)
+        return
+    if not isinstance(node, yaml.nodes.MappingNode):
+        return
+    for key_node, value_node in node.value:
+        _fold_merge_keys(loader, key_node, visited)
+        _fold_merge_keys(loader, value_node, visited)
+    merges = [value for key, value in node.value if key.tag == _MERGE_TAG]
+    if len(merges) < 2:
+        return
+    merged: list[tuple[yaml.nodes.Node, yaml.nodes.Node]] = []
+    for value_node in merges:
+        if isinstance(value_node, yaml.nodes.MappingNode):
+            source = value_node
+        elif isinstance(value_node, yaml.nodes.SequenceNode):
+            # One `<<:` with a list keeps PyYAML's meaning for a list.
+            merge_key = next(key for key, value in node.value if value is value_node)
+            source = yaml.nodes.MappingNode(
+                "tag:yaml.org,2002:map",
+                [(merge_key, value_node)],
+                value_node.start_mark,
+                value_node.end_mark,
+            )
+        else:
+            return
+        loader.flatten_mapping(source)
+        merged.extend(source.value)
+    node.value = merged + [pair for pair in node.value if pair[0].tag != _MERGE_TAG]
+
+
 def load_with_marks(source: str) -> tuple[Any, dict[str, SourceMark]]:
     """Parse a PDL source, returning the same data as `yaml.safe_load` plus marks.
 
@@ -386,6 +441,7 @@ def load_with_marks(source: str) -> tuple[Any, dict[str, SourceMark]]:
             raise DuplicateKeyError(duplicates)
         marks = {path_key([]): _mark_of(node)}
         _walk(node, [], marks)
+        _fold_merge_keys(loader, node, set())
         return loader.construct_document(node), marks
     finally:
         loader.dispose()
