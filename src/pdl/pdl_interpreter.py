@@ -255,6 +255,8 @@ def generate(
     state: InterpreterState | None,
     initial_scope: ScopeType,
     trace_file: str | Path | None,
+    *,
+    debug: bool = False,
 ) -> int:
     """Execute the PDL program defined in `pdl_file`.
 
@@ -263,17 +265,24 @@ def generate(
         initial_scope: Environment defining the variables in scope to execute the program.
         state: Initial state of the interpreter.
         trace_file: Indicate if the execution trace must be produced and the file to save it.
+        debug: Report each failed retry attempt and, after an error, also print the
+            Python traceback behind it (`pdl --debug`).
 
     Returns:
         Returns the exit code: `0` for success, `1` for failure
     """
     try:
         prog, loc = parse_file(pdl_file)
+        run_state: InterpreterState
         if state is None:
-            state = InterpreterState(cwd=Path(pdl_file).parent)
-        future_result, _, _, trace = process_prog(state, initial_scope, prog, loc)
+            run_state = InterpreterState(cwd=Path(pdl_file).parent, debug=debug)
+        elif debug and not state.debug:
+            run_state = state.model_copy(update={"debug": True})
+        else:
+            run_state = state
+        future_result, _, _, trace = process_prog(run_state, initial_scope, prog, loc)
         result = future_result.result()
-        if not state.yield_background and not state.yield_result:
+        if not run_state.yield_background and not run_state.yield_result:
             print(stringify(result))
         else:
             print()
@@ -281,17 +290,55 @@ def generate(
             write_trace(trace_file, trace)
     except PDLParseError as exc:
         print(exc.text, file=sys.stderr)
+        if debug:
+            print_debug_traceback(exc)
         return 1
     except PDLRuntimeError as exc:
-        if exc.loc is None:
-            message = exc.message
-        else:
-            message = located_message(exc.loc, exc.message)
-        print(message, file=sys.stderr)
+        print(runtime_error_text(exc), file=sys.stderr)
+        if debug:
+            print_debug_traceback(exc)
         if trace_file and exc.pdl__trace is not None:
             write_trace(trace_file, exc.pdl__trace)
         return 1
     return 0
+
+
+def runtime_error_text(exc: PDLRuntimeError) -> str:
+    """The diagnostic for a runtime error, under its location when it has one."""
+    if exc.loc is None:
+        return exc.message
+    return located_message(exc.loc, exc.message)
+
+
+DEBUG_HEADER = "--- debug: Python traceback ---"
+
+
+def print_debug_retry(
+    exc: Exception, loc: PdlLocationType, attempt: int, total: float
+) -> None:
+    """Report a failed attempt of a block that is retried, for `pdl --debug`."""
+    if total == float("inf"):
+        header = f"--- debug: attempt {attempt} failed, retrying ---"
+    else:
+        header = f"--- debug: attempt {attempt} of {int(total)} failed, retrying ---"
+    if isinstance(exc, PDLRuntimeError):
+        message = runtime_error_text(exc)
+    else:
+        message = located_message(loc, f"{type(exc).__name__}: {exc}")
+    print(f"{header}\n{message}\n", file=sys.stderr)
+
+
+def print_debug_traceback(exc: BaseException) -> None:
+    """Print the Python exception behind a diagnostic, for `pdl --debug`.
+
+    That is the exception the PDL error wraps, when it wraps one, with its own
+    chain; otherwise the PDL error itself.
+    """
+    source = getattr(exc, "source_exception", None)
+    if not isinstance(source, BaseException):
+        source = exc
+    print(f"\n{DEBUG_HEADER}", file=sys.stderr)
+    traceback.print_exception(source, file=sys.stderr)
 
 
 def process_prog(
@@ -852,6 +899,9 @@ def process_advance_block_retry(  # noqa: C901
             if do_retry:
                 # A retry is silent: a run that recovers prints nothing, and one
                 # that runs out of attempts reports its last error as usual.
+                # `pdl --debug` reports each failed attempt.
+                if state.debug:
+                    print_debug_retry(exc, loc, trial_idx + 1, trial_total)
                 if block.trace_error_on_retry:
                     err_msg = traceback.format_exc()
                     error = (

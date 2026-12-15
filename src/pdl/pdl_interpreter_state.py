@@ -46,6 +46,8 @@ class InterpreterState(BaseModel):
     """Allow the interpreter to raise the `Resample` exception."""
     ignore_factor: bool = False
     """Do not evaluate the expression associated to the `factor` block but use `0` instead (so resample if `with_resample` is true)."""
+    debug: bool = False
+    """Report each failed retry attempt on stderr (`pdl --debug`)."""
 
     # The following are shared variable that should be modified by side effects
     imported: dict[str, tuple[ScopeType, BlockType]] = {}

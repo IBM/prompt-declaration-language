@@ -63,6 +63,8 @@ class InterpreterConfig(TypedDict, total=False):
     """Allow the interpreter to raise the `Resample` exception."""
     ignore_factor: bool
     """Do not evaluate the expression associated to the `factor` block but use `0` instead (so resample if `with_resample` is true)."""
+    debug: bool
+    """Report each failed retry attempt on stderr (`pdl --debug`)."""
     score: float | Ref[float]
     """Initial value of the score."""
     event_loop: AbstractEventLoop
@@ -249,6 +251,13 @@ def main():
         default=False,
     )
     parser.add_argument(
+        "--debug",
+        action="store_true",
+        help="report each failed retry attempt, and after an error also print the "
+        "Python traceback behind it",
+        default=False,
+    )
+    parser.add_argument(
         "--version",
         action="store_true",
         help="print the version number and exit",
@@ -294,6 +303,8 @@ def main():
         initial_scope = load_initial_scope(args.data_file, args.data, program=args.pdl)
     except PDLException as exc:
         print(exc.text, file=sys.stderr)
+        if args.debug:
+            pdl_interpreter.print_debug_traceback(exc)
         return 1
 
     match args.stream:
@@ -324,6 +335,7 @@ def main():
         yield_background=stream_background,
         batch=batch,
         cwd=pdl_file.parent,
+        debug=args.debug,
     )
     score = config.get("score")
     if score is not None and not isinstance(score, Ref):
@@ -335,6 +347,7 @@ def main():
         InterpreterState(**config),  # pyright: ignore
         ScopeType(initial_scope),
         trace_file,
+        debug=args.debug,
     )
     return exit_code
 
