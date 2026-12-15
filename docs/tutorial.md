@@ -1578,4 +1578,4 @@ greeting.pdl:2:3 - `greeting` is first written here
 A YAML mapping gives each key one value. Most YAML readers accept a key written more than once and silently keep the last value, discarding the ones before it; PDL rejects the program instead of choosing between them for you. Remove one of them.
 ```
 
-The rule applies to the program itself, including files brought in with `include` or `import` and the code of `lang: pdl` blocks. It does not apply to YAML read as data, for example by `parser: yaml`. YAML merge keys (`<<: *anchor`) are not affected: a mapping may use several of them, and may override a merged key explicitly.
+The rule applies to the program itself, including files brought in with `include` or `import` and the code of `lang: pdl` blocks. It does not apply to YAML read as data, for example by `parser: yaml`. YAML merge keys (`<<: *anchor`) are not affected: a mapping may use several of them (a later one wins a key they share), and may override a merged key explicitly.
