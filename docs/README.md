@@ -132,6 +132,7 @@ When a program fails, PDL prints a diagnostic without the Python traceback behin
 ```
 pdl --debug <my-example>
 ```
+`--debug` also reports each failed attempt of a block with `retry`, which otherwise happen silently.
 
 For more information:
 ```

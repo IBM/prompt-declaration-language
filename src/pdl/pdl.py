@@ -63,6 +63,8 @@ class InterpreterConfig(TypedDict, total=False):
     """Allow the interpreter to raise the `Resample` exception."""
     ignore_factor: bool
     """Do not evaluate the expression associated to the `factor` block but use `0` instead (so resample if `with_resample` is true)."""
+    debug: bool
+    """Report each failed retry attempt on stderr (`pdl --debug`)."""
     score: float | Ref[float]
     """Initial value of the score."""
     event_loop: AbstractEventLoop
@@ -251,7 +253,8 @@ def main():
     parser.add_argument(
         "--debug",
         action="store_true",
-        help="after an error, also print the Python traceback behind it",
+        help="report each failed retry attempt, and after an error also print the "
+        "Python traceback behind it",
         default=False,
     )
     parser.add_argument(
@@ -332,6 +335,7 @@ def main():
         yield_background=stream_background,
         batch=batch,
         cwd=pdl_file.parent,
+        debug=args.debug,
     )
     score = config.get("score")
     if score is not None and not isinstance(score, Ref):

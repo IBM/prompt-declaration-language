@@ -1139,7 +1139,7 @@ answered on attempt 3
 
 Retries come *in addition* to the initial execution: `retry: 5` allows six executions in total.
 Retries are silent: a block that succeeds on a later attempt prints nothing about the attempts that
-failed. If the block still fails after the last retry, the error is propagated, unless the
+failed (`pdl --debug` reports them). If the block still fails after the last retry, the error is propagated, unless the
 block also has a `fallback` field, in which case the fallback is executed instead. Adding
 `trace_error_on_retry: true` appends each error to the background context, which is useful when
 the retried block is a model call that should be told about its previous mistake.
