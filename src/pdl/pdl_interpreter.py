@@ -849,17 +849,13 @@ def process_advance_block_retry(  # noqa: C901
             if block.fallback is None and not do_retry:
                 raise exc from exc
             if do_retry:
-                err_msg = traceback.format_exc()
-                error = f"An error occurred in a PDL block. Error details: {err_msg}"
-                if loc is None:
-                    message = error
-                else:
-                    message = located_message(loc, error)
-                print(
-                    f"\n\033[0;31m[Retry {trial_idx+1}/{max_retry}] {message}\033[0m\n",
-                    file=sys.stderr,
-                )
+                # A retry is silent: a run that recovers prints nothing, and one
+                # that runs out of attempts reports its last error as usual.
                 if block.trace_error_on_retry:
+                    err_msg = traceback.format_exc()
+                    error = (
+                        f"An error occurred in a PDL block. Error details: {err_msg}"
+                    )
                     scope = set_error_to_scope_for_retry(scope, error, block.pdl__id)
 
                 # Apply retry delay if configured

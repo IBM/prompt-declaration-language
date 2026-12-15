@@ -4,6 +4,10 @@ from contextlib import redirect_stderr, redirect_stdout
 
 from pdl.pdl import exec_dict
 
+# Each attempt appends to a list passed in through `scope`: a retry prints
+# nothing, so the attempts are counted where they happen.
+_COUNT_ATTEMPT = "attempts.append(1)\n"
+
 
 def repeat_retry_data(n: int):
     return {
@@ -15,6 +19,7 @@ def repeat_retry_data(n: int):
                     "lang": "python",
                     "code": {
                         "text": [
+                            _COUNT_ATTEMPT,
                             "raise ValueError('dummy exception')\n",
                             "result = 'World'",
                         ]
@@ -28,28 +33,28 @@ def repeat_retry_data(n: int):
     }
 
 
-def repeat_retry(n: int, should_be_no_error: bool = False):
+def repeat_retry(n: int):
+    attempts: list[int] = []
     err_msg = ""
     # catch stdout string
     with io.StringIO() as buf, redirect_stdout(buf), redirect_stderr(buf):
         try:
-            _ = exec_dict(repeat_retry_data(n))
+            _ = exec_dict(repeat_retry_data(n), scope={"attempts": attempts})
         except Exception:
             pass
         err_msg = buf.getvalue()
 
-    if should_be_no_error:
-        assert err_msg == ""
-    else:
-        assert f"[Retry 1/{n}]" in err_msg
+    # `retry: n` allows n retries, so n + 1 attempts, and none of them prints.
+    assert len(attempts) == n + 1
+    assert err_msg == ""
 
 
 # def test_repeat_retry_negative():
-#     repeat_retry(-1, should_be_no_error=True)
+#     repeat_retry(-1)
 
 
 def test_repeat_retry0():
-    repeat_retry(0, should_be_no_error=True)
+    repeat_retry(0)
 
 
 def test_repeat_retry1():
@@ -72,6 +77,7 @@ def code_retry_data(n: int):
                 "lang": "python",
                 "code": {
                     "text": [
+                        _COUNT_ATTEMPT,
                         "raise ValueError('dummy exception')\n",
                         "result = 'hello, world!'",
                     ]
@@ -82,27 +88,26 @@ def code_retry_data(n: int):
     }
 
 
-def code_retry(n: int, should_be_no_error: bool = False):
+def code_retry(n: int):
+    attempts: list[int] = []
     err_msg = ""
     # catch stdout string
     with io.StringIO() as buf, redirect_stdout(buf), redirect_stderr(buf):
         try:
-            _ = exec_dict(code_retry_data(n))
+            _ = exec_dict(code_retry_data(n), scope={"attempts": attempts})
         except Exception:
             pass
         err_msg = buf.getvalue()
-    if should_be_no_error:
-        assert err_msg == ""
-    else:
-        assert f"[Retry 1/{n}]" in err_msg
+    assert len(attempts) == n + 1
+    assert err_msg == ""
 
 
 # def test_code_retry_negative():
-#     code_retry(-1, should_be_no_error=True)
+#     code_retry(-1)
 
 
 def test_code_retry0():
-    code_retry(0, should_be_no_error=True)
+    code_retry(0)
 
 
 def test_code_retry1():
@@ -115,6 +120,91 @@ def test_code_retry2():
 
 def test_code_retry3():
     code_retry(3)
+
+
+# ============================================================================
+# What a retry reports
+# ============================================================================
+
+
+def test_a_retry_that_succeeds_reports_nothing():
+    """A run that recovers is a quiet run (E-RUNTIME-011)."""
+    data = {
+        "description": "A retry that succeeds on the second attempt",
+        "lang": "python",
+        "retry": 1,
+        "code": (
+            "n = getattr(PDL_SESSION, 'quiet_attempt', 0) + 1\n"
+            "PDL_SESSION.quiet_attempt = n\n"
+            "if n == 1:\n"
+            "    raise ValueError('transient failure')\n"
+            "result = f'ok on attempt {n}'\n"
+        ),
+    }
+
+    with io.StringIO() as buf, redirect_stdout(buf), redirect_stderr(buf):
+        result = exec_dict(data)
+        captured = buf.getvalue()
+
+    assert result == "ok on attempt 2"
+    assert captured == ""
+
+
+def test_a_retry_that_exhausts_reports_only_the_final_error():
+    """A block that runs out of attempts raises the last attempt's error, and
+    prints nothing about the earlier ones."""
+    attempts: list[int] = []
+    data = {
+        "description": "A retry that never succeeds",
+        "lang": "python",
+        "retry": 2,
+        "code": (
+            "attempts.append(1)\n"
+            "raise ValueError(f'attempt {len(attempts)} failed')\n"
+        ),
+    }
+
+    raised = None
+    with io.StringIO() as buf, redirect_stdout(buf), redirect_stderr(buf):
+        try:
+            _ = exec_dict(data, scope={"attempts": attempts})
+        except Exception as exc:  # pylint: disable=broad-except
+            raised = exc
+        captured = buf.getvalue()
+
+    assert len(attempts) == 3
+    assert captured == ""
+    assert raised is not None
+    assert "attempt 3 failed" in str(raised)
+    assert "attempt 1 failed" not in str(raised)
+
+
+def test_trace_error_on_retry_keeps_the_full_error_in_the_context():
+    """`trace_error_on_retry` still gives the model the full error, traceback
+    included, for its next attempt."""
+    data = {
+        "description": "A retry that succeeds, reporting the context it was given",
+        "lang": "python",
+        "code": (
+            "n = getattr(PDL_SESSION, 'e11_attempt', 0) + 1\n"
+            "PDL_SESSION.e11_attempt = n\n"
+            "if n == 1:\n"
+            "    raise ValueError('boom')\n"
+            "result = str(pdl_context)\n"
+        ),
+        "retry": 1,
+        "trace_error_on_retry": True,
+    }
+
+    with io.StringIO() as buf, redirect_stdout(buf), redirect_stderr(buf):
+        result = exec_dict(data)
+        err_msg = buf.getvalue()
+
+    assert "An error occurred in a PDL block. Error details:" in result
+    assert "Traceback (most recent call last):" in result
+    assert "ValueError: boom" in result
+
+    assert err_msg == ""
 
 
 # ============================================================================
