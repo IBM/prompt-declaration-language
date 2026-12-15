@@ -249,6 +249,12 @@ def main():
         default=False,
     )
     parser.add_argument(
+        "--debug",
+        action="store_true",
+        help="after an error, also print the Python traceback behind it",
+        default=False,
+    )
+    parser.add_argument(
         "--version",
         action="store_true",
         help="print the version number and exit",
@@ -294,6 +300,8 @@ def main():
         initial_scope = load_initial_scope(args.data_file, args.data, program=args.pdl)
     except PDLException as exc:
         print(exc.text, file=sys.stderr)
+        if args.debug:
+            pdl_interpreter.print_debug_traceback(exc)
         return 1
 
     match args.stream:
@@ -335,6 +343,7 @@ def main():
         InterpreterState(**config),  # pyright: ignore
         ScopeType(initial_scope),
         trace_file,
+        debug=args.debug,
     )
     return exit_code
 

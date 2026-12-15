@@ -255,6 +255,8 @@ def generate(
     state: InterpreterState | None,
     initial_scope: ScopeType,
     trace_file: str | Path | None,
+    *,
+    debug: bool = False,
 ) -> int:
     """Execute the PDL program defined in `pdl_file`.
 
@@ -263,6 +265,7 @@ def generate(
         initial_scope: Environment defining the variables in scope to execute the program.
         state: Initial state of the interpreter.
         trace_file: Indicate if the execution trace must be produced and the file to save it.
+        debug: After an error, also print the Python traceback behind it (`pdl --debug`).
 
     Returns:
         Returns the exit code: `0` for success, `1` for failure
@@ -281,6 +284,8 @@ def generate(
             write_trace(trace_file, trace)
     except PDLParseError as exc:
         print(exc.text, file=sys.stderr)
+        if debug:
+            print_debug_traceback(exc)
         return 1
     except PDLRuntimeError as exc:
         if exc.loc is None:
@@ -288,10 +293,28 @@ def generate(
         else:
             message = located_message(exc.loc, exc.message)
         print(message, file=sys.stderr)
+        if debug:
+            print_debug_traceback(exc)
         if trace_file and exc.pdl__trace is not None:
             write_trace(trace_file, exc.pdl__trace)
         return 1
     return 0
+
+
+DEBUG_HEADER = "--- debug: Python traceback ---"
+
+
+def print_debug_traceback(exc: BaseException) -> None:
+    """Print the Python exception behind a diagnostic, for `pdl --debug`.
+
+    That is the exception the PDL error wraps, when it wraps one, with its own
+    chain; otherwise the PDL error itself.
+    """
+    source = getattr(exc, "source_exception", None)
+    if not isinstance(source, BaseException):
+        source = exc
+    print(f"\n{DEBUG_HEADER}", file=sys.stderr)
+    traceback.print_exception(source, file=sys.stderr)
 
 
 def process_prog(

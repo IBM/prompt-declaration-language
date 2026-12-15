@@ -128,6 +128,11 @@ The interpreter can be made to output the background context:
 pdl --stream context <my-example>
 ```
 
+When a program fails, PDL prints a diagnostic without the Python traceback behind it. To see the traceback as well, for example to debug a `code:` block or to report a bug in PDL, add `--debug`:
+```
+pdl --debug <my-example>
+```
+
 For more information:
 ```
 pdl --help
