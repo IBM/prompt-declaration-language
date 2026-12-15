@@ -4,11 +4,4 @@ $ exit: 0
 ok on attempt 2
 
 --- stderr ---
-
-[0;31m[Retry 1/1] prog.pdl:1:1 - An error occurred in a PDL block. Error details: Traceback (most recent call last):
-  ...
-pdl.pdl_ast.PDLRuntimeError: code block raised ValueError: transient failure
-
-code:4 |     raise ValueError("transient failure")
-       |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-[0m
+(empty)
