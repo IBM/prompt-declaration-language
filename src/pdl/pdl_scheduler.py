@@ -1,3 +1,4 @@
+import re
 from asyncio import AbstractEventLoop, new_event_loop, set_event_loop
 from threading import Thread
 from typing import Any
@@ -90,12 +91,41 @@ def color_of_role(role: str):
     return color
 
 
+_AT_LINE_START = True
+"""Whether the text streamed to stdout so far ends with a newline."""
+
+_ANSI_ESCAPE = re.compile(r"\x1b\[[0-9;]*m")
+
+
+def note_written(text: str) -> None:
+    """Record `text` as the last text written to stdout."""
+    global _AT_LINE_START  # pylint: disable=global-statement
+    text = _ANSI_ESCAPE.sub("", text)
+    if text:
+        _AT_LINE_START = text.endswith("\n")
+
+
+def ensure_line_start() -> None:
+    """End a partial line of streamed output before a diagnostic is printed.
+
+    Streamed output is written without a final newline, so a diagnostic
+    printed on stderr after it would start in the middle of the program's last
+    line: `partial outputprog.pdl:3:5 - ...`. The newline goes to stdout, as
+    `generate` writes one there after streamed output that succeeds.
+    """
+    global _AT_LINE_START  # pylint: disable=global-statement
+    if not _AT_LINE_START:
+        print(flush=True)
+        _AT_LINE_START = True
+
+
 def yield_result(result: Any, kind: BlockKind) -> None:
     if color_of(kind) is None:
         text = stringify(result)
     else:
         text = colored(stringify(result), color_of(kind))
     print(text, end="", flush=True)
+    note_written(text)
 
 
 _LAST_ROLE = None
@@ -117,3 +147,4 @@ def yield_background(background) -> None:
         ]
     )
     print(s, end="", flush=True)
+    note_written(s)

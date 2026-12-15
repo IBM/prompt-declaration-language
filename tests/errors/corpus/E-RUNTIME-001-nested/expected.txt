@@ -13,3 +13,5 @@ sub/a.pdl:2:5 - cannot include `b.pdl`: no such file
   note: `include:` paths are resolved from the current directory, not from the
         directory of the file that contains this `include:`.
   help: did you mean `include: sub/b.pdl`?
+
+  note: included by prog.pdl:2:5 (in text[0].include)
