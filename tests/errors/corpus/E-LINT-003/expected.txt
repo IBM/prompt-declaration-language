@@ -2,11 +2,11 @@ $ exit: 1
 
 --- stdout ---
  - ❌  prog.pdl
-Traceback (most recent call last):
-  ...
-  File "<unknown>", line 1
-    x = = 1
-SyntaxError: invalid syntax
+     prog.pdl:2:1 - code block has a syntax error: invalid syntax
+       in code
+
+     code:1 | x = = 1
+            |     ^
 ----------------------------------------------------------------------------------------------------
 😮  Linting failed for 1 file(s):
  - prog.pdl

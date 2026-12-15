@@ -52,8 +52,10 @@ Features:
 - Detailed error reporting with file locations
 
 The linter will:
-- Skip files not ending in .pdl
-- Ignore files and directories specified in the configuration
+- Lint every file named on the command line
+- Skip files not ending in .pdl when walking a directory
+- Ignore files and directories specified in the configuration when walking a
+  directory
 - Report syntax errors and other issues in PDL files
 - Provide detailed logging of the linting process
 
@@ -73,9 +75,11 @@ from typing import Any, List, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from pdl.pdl_ast import BlockType, CodeBlock
+from pdl.pdl_ast import BlockType, CodeBlock, PdlLocationType
 from pdl.pdl_ast_utils import iter_block_children
+from pdl.pdl_diagnostics import code_raised_diagnostic
 from pdl.pdl_interpreter import EXPR_START_STRING
+from pdl.pdl_location_utils import load_with_marks, located_message, path_key
 from pdl.pdl_parser import PDLParseError
 from pdl.pdl_parser import parse_file as parse_pdl_file
 
@@ -245,29 +249,35 @@ class LinterConfig(BaseModel):
         """
         Check if a path should be ignored.
         """
+        return self.ignore_reason(path) is not None
+
+    def ignore_reason(self, path: Path) -> str | None:
+        """
+        Why a path is left out of a directory walk, or None if it is linted.
+        """
         logger.debug("Checking if %s should be ignored.", path)
         match path:
             case path if not path.absolute().is_relative_to(self.project_root):
                 logger.debug(" ⏩  Not within the project root %s.", self.project_root)
-                return True
+                return f"not within the project root {self.project_root}"
 
             case path if path.is_file() and path.suffix != ".pdl":
                 logger.debug(" ⏩  Not a *.pdl file.")
-                return True
+                return "not a *.pdl file"
 
             case path if path in self.ignore:
                 logger.debug(" ⏩  In the ignore list.")
-                return True
+                return "in the ignore list"
 
             case path if any(
                 path.is_relative_to(d) for d in self.directories_to_ignore
             ):
                 logger.debug(" ⏩  In a directory marked to be ignored.")
-                return True
+                return "in an ignored directory"
 
             case _:
                 logger.debug(" ✅  Good to lint.")
-                return False
+                return None
 
     @classmethod
     def load(cls) -> Self:
@@ -359,13 +369,34 @@ class LinterConfig(BaseModel):
         return linter_config
 
 
-def _lint_pdl_file(file_path: Path, config: LinterConfig) -> bool:
+def _indent(text: str) -> str:
+    """A diagnostic under the file line it is about. Blank lines stay blank."""
+    return "\n".join("     " + line if line else "" for line in text.split("\n"))
+
+
+class _CodeSyntaxError(Exception):
+    """A `code:` block that Python's parser rejects."""
+
+    def __init__(self, exc: SyntaxError, code: str):
+        super().__init__(exc.msg)
+        self.exc = exc
+        self.code = code
+
+
+def _lint_pdl_file(
+    file_path: Path, config: LinterConfig, *, explicit: bool = False
+) -> bool:
     """
     Lint a PDL file.
+
+    A file named on the command line (`explicit`) is always linted: the ignore
+    rules say which files a directory walk picks up.
     """
-    if config.should_ignore(file_path):
-        logger.info(" - ℹ️  SKIPPING %s (in ignore list)", file_path)
-        return True
+    if not explicit:
+        reason = config.ignore_reason(file_path)
+        if reason is not None:
+            logger.info(" - ℹ️  SKIPPING %s (%s)", file_path, reason)
+            return True
 
     try:
         prog, _ = parse_pdl_file(file_path)
@@ -374,11 +405,67 @@ def _lint_pdl_file(file_path: Path, config: LinterConfig) -> bool:
         return True
     except PDLParseError as e:
         logger.error(" - ❌  %s", file_path)
-        logger.error("     %s: %s", type(e).__name__, e.text)
+        logger.error("%s", _indent(e.text))
+        return False
+    except _CodeSyntaxError as e:
+        logger.error(" - ❌  %s", file_path)
+        logger.error("%s", _indent(_code_syntax_message(file_path, e)))
         return False
     except Exception:
         logger.exception(" - ❌  %s", file_path)
         return False
+
+
+def _code_syntax_message(file_path: Path, failure: _CodeSyntaxError) -> str:
+    """The message `pdl` gives for the same block, located when the block is."""
+    exc = failure.exc
+    text = code_raised_diagnostic(
+        error="code block has a syntax error",
+        detail=exc.msg,
+        code=failure.code,
+        line=exc.lineno,
+        col=exc.offset,
+        end_col=getattr(exc, "end_offset", None),
+    ).text
+    loc = _code_block_location(file_path, failure.code)
+    if loc is None:
+        return f"{file_path} - {text}"
+    return located_message(loc, text)
+
+
+def _code_block_location(file_path: Path, code: str) -> PdlLocationType | None:
+    """The `code:` key of the one Python block with exactly this code, if there is one.
+
+    The parsed blocks carry no location, so the block is found again in the YAML.
+    Two blocks with the same code leave it unlocated rather than guessed.
+    """
+    try:
+        data, marks = load_with_marks(file_path.read_text(encoding="utf-8"))
+    except Exception:  # pylint: disable=broad-except
+        return None
+    found: list[list[str]] = []
+    visited: set[int] = set()
+
+    def walk(node: Any, path: list[str]) -> None:
+        if id(node) in visited:
+            return
+        visited.add(id(node))
+        if isinstance(node, dict):
+            if node.get("lang") == "python" and node.get("code") == code:
+                found.append(path + ["code"])
+            for key, value in node.items():
+                walk(value, path + [str(key)])
+        elif isinstance(node, list):
+            for index, value in enumerate(node):
+                walk(value, path + [f"[{index}]"])
+
+    walk(data, [])
+    mark = marks.get(path_key(found[0])) if len(found) == 1 else None
+    if mark is None:
+        return None
+    return PdlLocationType(
+        file=str(file_path), path=found[0], line=mark.line, col=mark.col
+    )
 
 
 def _lint_python_code_blocks(block: BlockType):
@@ -387,7 +474,10 @@ def _lint_python_code_blocks(block: BlockType):
             if isinstance(code, str) and EXPR_START_STRING not in code:
                 # Try to parse the Python code if the code block is
                 # a string that does not contains a jinja expression
-                ast.parse(code)
+                try:
+                    ast.parse(code)
+                except SyntaxError as exc:
+                    raise _CodeSyntaxError(exc, code) from exc
     iter_block_children(_lint_python_code_blocks, block)
 
 
@@ -415,11 +505,9 @@ def _lint_pdl_files_in_directory(
     # NOTE: The directory is made absolute to avoid issues with resolving relative paths.
     absolute_path = directory.absolute()
     relative_path = absolute_path.relative_to(config.project_root)
-    if config.should_ignore(relative_path):
-        logger.info(
-            " - ℹ️  SKIPPING all files in %s because it is in the ignore list.",
-            absolute_path,
-        )
+    reason = config.ignore_reason(relative_path)
+    if reason is not None:
+        logger.info(" - ℹ️  SKIPPING all files in %s (%s)", absolute_path, reason)
         return []
 
     pdl_files = list(
@@ -550,7 +638,7 @@ def run_linter() -> int:
     for path in args.paths:
         match path:
             case Path() as file if file.is_file():
-                if not _lint_pdl_file(file, config):
+                if not _lint_pdl_file(file, config, explicit=True):
                     files_that_failed_linting.append(file)
             case Path() as directory if directory.is_dir():
                 files_that_failed_linting.extend(

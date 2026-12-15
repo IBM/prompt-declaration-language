@@ -153,8 +153,6 @@ def test_linter_config_ignore_paths(
     # Save current working directory
     with ChangeDir(project_root):
         # Test ignored file
-
-        # Test ignored file
         assert config.should_ignore(Path("ignored.pdl"))
 
         # Test ignored directory
@@ -165,6 +163,104 @@ def test_linter_config_ignore_paths(
 
         # Test non-PDL file
         assert config.should_ignore(Path("test.txt"))
+
+        # Each skip says why
+        assert config.ignore_reason(Path("ignored.pdl")) == "in the ignore list"
+        assert (
+            config.ignore_reason(Path("ignored_dir/test.pdl"))
+            == "in an ignored directory"
+        )
+        assert config.ignore_reason(Path("test.txt")) == "not a *.pdl file"
+        assert config.ignore_reason(project_root.parent / "elsewhere.pdl") == (
+            f"not within the project root {project_root}"
+        )
+        assert config.ignore_reason(Path("test.pdl")) is None
+
+
+def test_lint_pdl_file_skip_line_names_the_real_reason(
+    project_root, caplog
+):  # pylint: disable=redefined-outer-name
+    caplog.set_level(logging.INFO)
+    (project_root / "notes.txt").touch()
+    config = LinterConfig(project_root=project_root)
+
+    with ChangeDir(project_root):
+        assert _lint_pdl_file(Path("notes.txt"), config)
+    check_logs(caplog, logging.INFO, "SKIPPING notes.txt (not a *.pdl file)")
+
+
+def test_lint_pdl_file_explicit_path_is_never_skipped(
+    project_root,
+):  # pylint: disable=redefined-outer-name
+    """A broken file outside the project root used to be skipped, and
+    `pdl-lint <file>` reported success without opening it."""
+    outside = project_root.parent / "outside.pdl"
+    outside.write_text('text:\n  - "unterminated\n  - "x"\n')
+    config = LinterConfig(project_root=project_root)
+
+    with ChangeDir(project_root):
+        # Reached through a directory walk, it is skipped.
+        assert _lint_pdl_file(outside, config)
+        # Named on the command line, it is linted, and it fails.
+        assert not _lint_pdl_file(outside, config, explicit=True)
+
+
+def test_lint_pdl_file_python_syntax_error(
+    project_root, caplog
+):  # pylint: disable=redefined-outer-name
+    """The same message `pdl` gives for the block, not a traceback."""
+    caplog.set_level(logging.ERROR)
+    (project_root / "bad_code.pdl").write_text("lang: python\ncode: |\n  x = = 1\n")
+    config = LinterConfig(project_root=project_root)
+
+    with ChangeDir(project_root):
+        assert not _lint_pdl_file(Path("bad_code.pdl"), config)
+
+    assert "\n".join(r.message for r in caplog.records) == (
+        " - ❌  bad_code.pdl\n"
+        "     bad_code.pdl:2:1 - code block has a syntax error: invalid syntax\n"
+        "       in code\n"
+        "\n"
+        "     code:1 | x = = 1\n"
+        "            |     ^"
+    )
+
+
+def test_two_identical_code_blocks_are_not_located(
+    project_root, caplog
+):  # pylint: disable=redefined-outer-name
+    caplog.set_level(logging.ERROR)
+    block = "    lang: python\n    code: x = = 1\n"
+    (project_root / "twice.pdl").write_text(
+        f"defs:\n  a:\n{block}  b:\n{block}text: hi\n"
+    )
+    config = LinterConfig(project_root=project_root)
+
+    with ChangeDir(project_root):
+        assert not _lint_pdl_file(Path("twice.pdl"), config)
+    check_logs(
+        caplog,
+        logging.ERROR,
+        "     twice.pdl - code block has a syntax error: invalid syntax",
+    )
+
+
+def test_a_diagnostic_is_indented_under_its_file(
+    project_root, caplog
+):  # pylint: disable=redefined-outer-name
+    caplog.set_level(logging.ERROR)
+    (project_root / "broken.pdl").write_text('text:\n  - "hello\n  - "world"\n')
+    config = LinterConfig(project_root=project_root)
+
+    with ChangeDir(project_root):
+        assert not _lint_pdl_file(Path("broken.pdl"), config)
+
+    rendered = "\n".join(r.message for r in caplog.records)
+    assert "PDLYamlError" not in rendered
+    assert '     2 |   - "hello' in rendered
+    assert "       |     ^ this double quote opens a string" in rendered
+    for line in rendered.split("\n"):
+        assert line == "" or line.startswith(" "), repr(line)
 
 
 def test_lint_pdl_file_valid(
