@@ -1,0 +1,5 @@
+{
+  "id": "E-RUNTIME-005",
+  "title": "call: of a value that is not a function",
+  "expect_exit": 1
+}

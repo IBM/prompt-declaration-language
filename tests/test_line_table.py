@@ -197,7 +197,7 @@ line15 = {
     "file": "tests/data/line/hello15.pdl",
     "errors": [
         "",
-        "tests/data/line/hello15.pdl:7:7 - Error during the evaluation of ${ boolean }: 'boolean' is undefined",
+        "tests/data/line/hello15.pdl:7:7 - `get:` names `boolean`, which is not defined",
         "  in text[0].return.lastOf[0].get",
         "  note: called from tests/data/line/hello15.pdl:10:3 (in text[2].call)",
     ],

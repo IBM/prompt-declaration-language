@@ -147,6 +147,7 @@ from .pdl_context import (
 from .pdl_diagnostics import (
     RECURSION_MESSAGE,
     Diagnostic,
+    call_not_a_function_diagnostic,
     code_missing_result_diagnostic,
     code_raised_diagnostic,
     command_failed_diagnostic,
@@ -154,6 +155,7 @@ from .pdl_diagnostics import (
     contribute_keys_diagnostic,
     contribute_not_aggregator_diagnostic,
     contribute_unknown_diagnostic,
+    exception_text,
     expression_text,
     for_lengths_diagnostic,
     for_not_a_list_diagnostic,
@@ -172,6 +174,7 @@ from .pdl_diagnostics import (
     parser_yaml_diagnostic,
     program_read_diagnostic,
     read_file_diagnostic,
+    undefined_get_text,
     undefined_value_text,
     wrap,
     wrong_type_diagnostic,
@@ -1117,10 +1120,18 @@ def process_leaf_block(
             try:
                 result = PdlConst(get_var(var, scope, block.pdl__location))
             except PDLRuntimeExpressionError as exc:
+                message = exc.message
+                if isinstance(exc.source_exception, UndefinedError):
+                    message = (
+                        undefined_get_text(
+                            var, str(exc.source_exception), _scope_names(scope)
+                        )
+                        or message
+                    )
                 raise PDLRuntimeError(
-                    exc.message,
+                    message,
                     loc=exc.loc or loc,
-                    trace=ErrorBlock(msg=exc.message, pdl__location=loc, program=block),
+                    trace=ErrorBlock(msg=message, pdl__location=loc, program=block),
                     source_exception=exc,
                 ) from exc
             background = SingletonContext(
@@ -2246,7 +2257,7 @@ def _process_expr(  # pylint: disable=too-many-return-statements
             raise exc from exc
         except TemplateSyntaxError as exc:
             raise PDLRuntimeExpressionError(
-                f"Syntax error in {expression_text(expr)}: {exc}",
+                f"Syntax error in {expression_text(expr)}: {exc.message or exc}",
                 loc,
                 source_exception=exc,
             ) from exc
@@ -2862,9 +2873,19 @@ def process_call_code(
                 )
             except KeyboardInterrupt as exc:
                 raise exc from exc
+            except PDLRuntimeError:
+                # An error in `parameters:`, already reported where it is.
+                raise
+            except TemplateSyntaxError as exc:
+                raise PDLRuntimeError(
+                    f"`lang: jinja` template is not valid: {exc.message or exc}",
+                    loc=loc,
+                    trace=block.model_copy(update={"code": code_s}),
+                    source_exception=exc,
+                ) from exc
             except Exception as exc:
                 raise PDLRuntimeError(
-                    f"Jinja Code error: {repr(exc)}",
+                    f"`lang: jinja` template raised {exception_text(exc)}",
                     loc=loc,
                     trace=block.model_copy(update={"code": code_s}),
                     source_exception=exc,
@@ -3267,11 +3288,12 @@ def process_call(
         closure, _ = process_expr_of(block, "call", scope, loc)
 
         if not isinstance(closure, ClosureBlock):
-            msg = f"Type error: {block.call} is of type {type(closure)} but should be a function."
-            if isinstance(closure, str) and isinstance(
+            named = isinstance(closure, str) and isinstance(
                 scope.get(closure), FunctionBlock
-            ):
-                msg += " You might want to call `${ " + str(block.call) + " }`."
+            )
+            msg = call_not_a_function_diagnostic(
+                closure, function_name=closure if named else None
+            ).text
             raise PDLRuntimeError(
                 msg, loc=append(loc, "call"), trace=block.model_copy()
             )
@@ -3281,7 +3303,8 @@ def process_call(
             err_loc, message = _one_located(
                 type_errors,
                 args_loc,
-                f"Type errors during function call to {block.call}:",
+                f"the arguments of `call: {expression_text(str(block.call))}` "
+                "do not match its `function:` signature:",
             )
             raise PDLRuntimeError(message, loc=err_loc, trace=block.model_copy())
         current_context = scope.data["pdl_context"]
@@ -3537,14 +3560,14 @@ def process_import(
     except PDLRuntimeProcessBlocksError as exc:
         trace = block.model_copy(update={"pdl__trace": exc.blocks})
         raise PDLRuntimeError(
-            with_chain_note(exc.message, "included by", _marked_path(loc, "include")),
+            with_chain_note(exc.message, "imported by", _marked_path(loc, "import")),
             loc=exc.loc or loc,
             trace=trace,
             source_exception=exc,
         ) from exc
     except PDLRuntimeError as exc:
         raise PDLRuntimeError(
-            with_chain_note(exc.message, "included by", _marked_path(loc, "include")),
+            with_chain_note(exc.message, "imported by", _marked_path(loc, "import")),
             loc=exc.loc or loc,
             trace=block.model_copy(update={"pdl__trace": exc.pdl__trace}),
             source_exception=exc,

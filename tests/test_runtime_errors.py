@@ -94,10 +94,7 @@ text:
 """
     with pytest.raises(PDLRuntimeError) as exc:
         exec_str(prog_str)
-    assert (
-        str(exc.value.message)
-        == "Error during the evaluation of ${ x }: 'x' is undefined"
-    )
+    assert str(exc.value.message) == "`get:` names `x`, which is not defined"
 
 
 def test_call_undefined():

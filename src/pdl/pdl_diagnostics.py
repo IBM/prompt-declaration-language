@@ -2311,6 +2311,34 @@ def contribute_not_aggregator_diagnostic(*, target: str, value: Any) -> Diagnost
 
 
 # --------------------------------------------------------------------------
+# Runtime: `call:`
+# --------------------------------------------------------------------------
+
+
+def call_not_a_function_diagnostic(
+    value: Any, *, function_name: str | None = None
+) -> Diagnostic:
+    """E-RUNTIME-005. `call:` evaluated to something that is not a function.
+
+    `function_name` is set when the value is a string naming a function in
+    scope: the name was written without `${ }`.
+    """
+    suggestions = []
+    if function_name is not None:
+        suggestions.append(
+            Suggestion(
+                "write the function as an expression:",
+                f"call: ${{ {function_name} }}",
+            )
+        )
+    return Diagnostic(
+        code="E-RUNTIME-005",
+        message=f"`call:` should be a function, but {_found_value(value)}",
+        suggestions=suggestions,
+    )
+
+
+# --------------------------------------------------------------------------
 # Runtime: `for:`
 # --------------------------------------------------------------------------
 
@@ -2551,8 +2579,7 @@ def undefined_value_text(text: str, names: Sequence[str]) -> str:
     """
     undefined = _UNDEFINED_NAME.fullmatch(text)
     if undefined:
-        close = difflib.get_close_matches(undefined["name"], names, n=1, cutoff=0.7)
-        return f"{text}\n\n  help: did you mean `{close[0]}`?" if close else text
+        return text + _near_miss_help(undefined["name"], names)
     attribute = _NO_ATTRIBUTE.fullmatch(text)
     if attribute:
         return _no_attribute_text(attribute["kind"], attribute["attr"])
@@ -2560,6 +2587,25 @@ def undefined_value_text(text: str, names: Sequence[str]) -> str:
     if element:
         return _no_element_text(element["kind"], element["index"])
     return text
+
+
+def undefined_get_text(var: str, text: str, names: Sequence[str]) -> str | None:
+    """A `get:` whose variable is not defined, or None for another failure.
+
+    `text` is the message of Jinja's `UndefinedError`. Only a failure on the
+    variable itself is reworded: `get:` takes a name, so quoting it back as an
+    expression would show `${ }` the user did not write.
+    """
+    undefined = _UNDEFINED_NAME.fullmatch(text)
+    root = re.split(r"[.\[]", var, maxsplit=1)[0].strip()
+    if undefined is None or undefined["name"] != root:
+        return None
+    return f"`get:` names `{root}`, which is not defined" + _near_miss_help(root, names)
+
+
+def _near_miss_help(name: str, names: Sequence[str]) -> str:
+    close = difflib.get_close_matches(name, names, n=1, cutoff=0.7)
+    return f"\n\n  help: did you mean `{close[0]}`?" if close else ""
 
 
 def _no_attribute_text(kind: str, attr: str) -> str:
