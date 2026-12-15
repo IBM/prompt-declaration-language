@@ -24,7 +24,7 @@ ${ {}['x'] }
         exec_str(prog_str)
     assert (
         str(exc.value.message)
-        == "Error during the evaluation of ${ {}['x'] }: 'dict object' has no attribute 'x'"
+        == "Error during the evaluation of ${ {}['x'] }: the mapping has no key `x`"
     )
 
 
