@@ -15,6 +15,7 @@ from .pdl_ast import (
     PDLScopeError,
     get_sampling_defaults,
 )
+from .pdl_diagnostics import exception_text
 from .pdl_dumper import as_json, block_to_dict
 from .pdl_lazy import PdlLazy
 
@@ -294,8 +295,14 @@ def write_trace(
 
         with open(trace_file, "w", encoding="utf-8") as fp:
             json.dump(d, fp)
-    except Exception as e:
-        print(f"Failure generating the trace: {str(e)}", file=sys.stderr)
+    except OSError as e:
+        reason = e.strerror.lower() if e.strerror else str(e)
+        print(f"could not write the trace to `{trace_file}`: {reason}", file=sys.stderr)
+    except Exception as e:  # pylint: disable=broad-except
+        print(
+            f"could not write the trace to `{trace_file}`: {exception_text(e)}",
+            file=sys.stderr,
+        )
 
 
 class Resample(Exception):

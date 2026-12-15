@@ -1,0 +1,9 @@
+$ exit: 1
+
+--- stdout ---
+(empty)
+
+--- stderr ---
+lib.pdl:2:3 - Error during the evaluation of ${ nope }: 'nope' is undefined
+  in defs.greeting
+  note: imported by prog.pdl:3:5 (in defs.lib.import)

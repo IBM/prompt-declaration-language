@@ -1,0 +1,3 @@
+defs:
+  x: 1
+call: ${ x }

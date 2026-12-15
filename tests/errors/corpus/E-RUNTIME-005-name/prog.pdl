@@ -1,0 +1,5 @@
+defs:
+  greet:
+    function: {}
+    return: hello
+call: greet

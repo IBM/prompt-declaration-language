@@ -1,0 +1,5 @@
+{
+  "id": "E-RUNTIME-005-name",
+  "title": "call: of a function name written without ${ }",
+  "expect_exit": 1
+}

@@ -1,0 +1,5 @@
+{
+  "id": "E-EXPR-001-get",
+  "title": "get: of a variable that is not defined",
+  "expect_exit": 1
+}

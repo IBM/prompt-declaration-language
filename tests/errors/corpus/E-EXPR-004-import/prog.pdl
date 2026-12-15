@@ -1,0 +1,4 @@
+defs:
+  lib:
+    import: lib
+text: ${ lib.greeting }

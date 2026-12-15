@@ -6,4 +6,3 @@ $ exit: 1
 --- stderr ---
 prog.pdl:1:1 - Syntax error in ${ 'a' | nosuchfilter }: No filter named 'nosuchfilter'.
   in text
-  File "<introspection>", line 1
