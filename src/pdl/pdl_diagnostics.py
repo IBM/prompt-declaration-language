@@ -39,6 +39,8 @@ from typing import Any, Mapping, Sequence
 
 import yaml
 
+from .pdl_context import PDLContext
+
 WIDTH = 78
 """Wrap column for prose. Excerpt and suggestion *code* are never wrapped -- a
 broken command line is worse than a long one."""
@@ -2320,25 +2322,28 @@ def for_not_a_list_diagnostic(*, name: str, value: Any) -> Diagnostic:
     single value meant.
     """
     suggestions = []
-    if isinstance(value, (bytes, bytearray)):
-        found = f"it is binary data ({len(value)} bytes)"
-    elif value is None:
-        found = "it is null"
-    elif value == "":
-        found = "it is an empty string"
-    elif _yaml_shape(value) == "value":
-        found = f"it is a Python `{type(value).__name__}`"
-    else:
-        found = _found(value)
     if isinstance(value, str) and value:
         suggestions.append(
             Suggestion("to loop over its characters, use `${ ... | list }`.")
         )
     return Diagnostic(
         code="E-RUNTIME-012",
-        message=f"`{name}:` in `for:` should be a list, but {found}",
+        message=f"`{name}:` in `for:` should be a list, but {_found_value(value)}",
         suggestions=suggestions,
     )
+
+
+def _found_value(value: Any) -> str:
+    """`_found` for a value a program produced, which need not be YAML."""
+    if isinstance(value, (bytes, bytearray)):
+        return f"it is binary data ({len(value)} bytes)"
+    if value is None:
+        return "it is null"
+    if value == "":
+        return "it is an empty string"
+    if _yaml_shape(value) == "value":
+        return f"it is a Python `{type(value).__name__}`"
+    return _found(value)
 
 
 def for_lengths_diagnostic(*, lengths: Mapping[str, int]) -> Diagnostic:
@@ -2362,3 +2367,89 @@ def for_lengths_diagnostic(*, lengths: Mapping[str, int]) -> Diagnostic:
         code="E-RUNTIME-006",
         message=f"the lists in `for:` should have the same length, but {listed}",
     )
+
+
+# --------------------------------------------------------------------------
+# Model blocks and `read:`: E-MODEL-005, E-RUNTIME-004
+# --------------------------------------------------------------------------
+
+
+def _not_a_message(value: Any) -> tuple[bool, Any]:
+    """The first item of `value` that is not a message, if there is one."""
+    if isinstance(value, (dict, PDLContext)):
+        return False, None
+    if isinstance(value, list):
+        for item in value:
+            found, bad = _not_a_message(item)
+            if found:
+                return True, bad
+        return False, None
+    return True, value
+
+
+def model_input_diagnostic(value: Any) -> Diagnostic:
+    """E-MODEL-005. A model block's `input:` produced neither text nor messages."""
+    _, bad = _not_a_message(value)
+    if isinstance(value, list):
+        found = f"an item of the list is not a message: {_found_value(bad)}"
+    else:
+        found = _found_value(value)
+    return Diagnostic(
+        code="E-MODEL-005",
+        message=(
+            f"`input:` of a model block should be text or a list of messages, but {found}"
+        ),
+    )
+
+
+def _parameters_rewrite(text: str) -> str:
+    """`temperature=0, seed=1` as the mapping `{temperature: 0, seed: 1}`, or ``""``."""
+    pairs = {}
+    for item in text.replace(",", " ").split():
+        name, equal, written = item.partition("=")
+        if not equal or not name.isidentifier() or not written:
+            return ""
+        try:
+            pairs[name] = yaml.safe_load(written)
+        except yaml.YAMLError:
+            return ""
+    return yaml_value(pairs) if pairs else ""
+
+
+def model_parameters_diagnostic(value: Any, *, rewrite: bool = True) -> Diagnostic:
+    """E-MODEL-005. A model block's `parameters:` evaluated to something else than a mapping.
+
+    `rewrite=False` when an expression computed the value: rewriting it as a
+    mapping would not be a fix the user can paste over what they wrote.
+    """
+    suggestions = []
+    if rewrite and isinstance(value, str):
+        rewritten = _parameters_rewrite(value)
+        if rewritten:
+            suggestions.append(
+                Suggestion("write it as a mapping:", f"parameters: {rewritten}")
+            )
+    return Diagnostic(
+        code="E-MODEL-005",
+        message=f"`parameters:` should be a mapping, but {_found_value(value)}",
+        suggestions=suggestions,
+    )
+
+
+def read_file_diagnostic(path: Path, exc: Exception) -> Diagnostic:
+    """E-RUNTIME-004. The file named by `read:` cannot be read as text.
+
+    As in `source_read_diagnostic`, a directory is recognised with
+    `Path.is_dir()`: Windows raises `PermissionError` when opening one.
+    """
+    if isinstance(exc, FileNotFoundError):
+        reason = "no such file"
+    elif path.is_dir():
+        reason = "it is a directory, not a file"
+    elif isinstance(exc, UnicodeDecodeError):
+        reason = "it is not UTF-8 text"
+    elif isinstance(exc, PermissionError):
+        reason = "permission denied"
+    else:
+        reason = str(exc) or type(exc).__name__
+    return Diagnostic(code="E-RUNTIME-004", message=f"cannot read `{path}`: {reason}")

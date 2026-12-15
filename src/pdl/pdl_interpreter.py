@@ -154,6 +154,8 @@ from .pdl_diagnostics import (
     contribute_unknown_diagnostic,
     for_lengths_diagnostic,
     for_not_a_list_diagnostic,
+    model_input_diagnostic,
+    model_parameters_diagnostic,
     parser_csv_limit_diagnostic,
     parser_csv_quote_diagnostic,
     parser_failed_diagnostic,
@@ -164,6 +166,7 @@ from .pdl_diagnostics import (
     parser_regex_diagnostic,
     parser_yaml_diagnostic,
     program_read_diagnostic,
+    read_file_diagnostic,
     wrap,
     wrong_type_diagnostic,
 )
@@ -2251,7 +2254,20 @@ def process_call_model(
         model_input_result = model_input_future.result()
         if isinstance(model_input_result, str):
             model_input_result = [{"role": state.role, "content": model_input_result}]
-        model_input_context = ensure_context(model_input_result)
+        try:
+            model_input_context = ensure_context(model_input_result)
+        except TypeError as exc:
+            message = model_input_diagnostic(model_input_result).text
+            input_loc = _marked_path(loc, "input")
+            raise PDLRuntimeError(
+                message,
+                loc=input_loc,
+                trace=ErrorBlock(
+                    msg=message, pdl__location=input_loc, program=concrete_block
+                ),
+                source_exception=exc,
+            ) from exc
+        _check_model_parameters(concrete_block, block, loc)
         match block:
             case LitellmModelBlock():
                 model_input = model_input_context.serialize(SerializeMode.LITELLM)
@@ -2305,7 +2321,7 @@ def process_call_model(
             update={"pdl__result": result}
         )  # pyright: ignore
         return result, background, scope, trace
-    except KeyboardInterrupt as exc:
+    except (KeyboardInterrupt, PDLRuntimeError) as exc:
         raise exc from exc
     except httpx.RequestError as exc:
         message = f"model '{model_id}' encountered {repr(exc)} trying to {exc.request.method} against {exc.request.url}"
@@ -2323,6 +2339,32 @@ def process_call_model(
             trace=ErrorBlock(msg=message, pdl__location=loc, program=concrete_block),
             source_exception=exc,
         ) from exc
+
+
+def _check_model_parameters(
+    block: LitellmModelBlock | GraniteioModelBlock | OpenaiModelBlock,
+    written: ModelBlock,
+    loc: PdlLocationType,
+) -> None:
+    """`parameters:`, once evaluated, must be a mapping.
+
+    `block` holds the evaluated value and `written` the value as written, so
+    that a rewrite is offered only for a value the user wrote out, not for one
+    an expression computed.
+    """
+    if block.parameters is None:
+        return
+    parameters = value_of_expr(block.parameters)  # pyright: ignore
+    if parameters is None or isinstance(parameters, dict):
+        return
+    literal = value_of_expr(written.parameters) == parameters  # pyright: ignore
+    message = model_parameters_diagnostic(parameters, rewrite=literal).text
+    parameters_loc = _marked_path(loc, "parameters")
+    raise PDLRuntimeError(
+        message,
+        loc=parameters_loc,
+        trace=ErrorBlock(msg=message, pdl__location=parameters_loc, program=block),
+    )
 
 
 def generate_client_response(
@@ -3174,10 +3216,7 @@ def process_input(
         except KeyboardInterrupt as exc:
             raise exc from exc
         except Exception as exc:
-            if isinstance(exc, FileNotFoundError):
-                msg = f"file {str(file)} not found"
-            else:
-                msg = f"Fail to open file {str(file)}"
+            msg = read_file_diagnostic(file, exc).text
             raise PDLRuntimeError(
                 message=msg,
                 loc=loc,

@@ -4,4 +4,4 @@ $ exit: 1
 (empty)
 
 --- stderr ---
-prog.pdl:1:1 - file nofile.txt not found
+prog.pdl:1:1 - cannot read `nofile.txt`: no such file
