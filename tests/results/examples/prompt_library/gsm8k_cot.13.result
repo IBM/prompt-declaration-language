@@ -1,0 +1,3 @@
+Answer the questions to the best of your abilities.
+
+Result: {'answer': "First, determine how much Jacob earns in one day:\nJacob earns $6 per hour and works 8 hours a day.\nSo, Jacob's daily earnings = $6 * 8 = $48.\n\nNext, calculate Jake's hourly rate since he earns thrice what Jacob does:\nJake's hourly rate = 3 * Jacob's hourly rate = 3 * $6 = $18.\n\nNow, find out how much Jake earns in one day by multiplying his hourly rate by the number of hours worked per day:\nJake's daily earnings = $18 * 8 = $144.\n\nFinally, calculate Jake's total earnings over 5 days:\nTotal earnings for 5 days = Jake's daily earnings * Number of days = $144 * 5 = $720.\n\nTherefore, Jake earns **$720** in 5 days working 8 hours a day."}
