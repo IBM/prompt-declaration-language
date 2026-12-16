@@ -1,0 +1,49 @@
+Here is a Python function to compute the Fibonacci sequence:
+
+```python
+def fibonacci(n):
+    if n <= 0:
+        return "Invalid input. Please enter a positive integer."
+    elif n == 1:
+        return 0
+    elif n == 2:
+        return 1
+    else:
+        a, b = 0, 1
+        for _ in range(n - 2):
+            a, b = b, a + b
+        return b
+```
+Find a random number between 1 and 20
+15
+Now computing fibonacci(15)
+
+def fibonacci(n):
+    if n <= 0:
+        return "Invalid input. Please enter a positive integer."
+    elif n == 1:
+        return 0
+    elif n == 2:
+        return 1
+    else:
+        a, b = 0, 1
+        for _ in range(n - 2):
+            a, b = b, a + b
+        return b
+The result is: 377
+
+Explain what the above code does and what the result means
+
+The provided Python function `fibonacci(n)` computes the `n`-th number in the Fibonacci sequence. The Fibonacci sequence is a series of numbers where each number is the sum of the two preceding ones, usually starting with 0 and 1. 
+
+Here's a breakdown of how the function works:
+
+1. **Input Validation**: The function first checks if the input `n` is less than or equal to 0. If it is, it returns an error message because the Fibonacci sequence is not defined for non-positive integers.
+
+2. **Base Cases**: If `n` is 1, the function returns 0, and if `n` is 2, it returns 1. These are the first two numbers in the Fibonacci sequence.
+
+3. **Recursive Calculation**: For any `n` greater than 2, the function initializes two variables `a` and `b` to 0 and 1, respectively. These represent the first two numbers in the sequence. It then enters a loop that runs `n - 2` times. In each iteration, it updates `a` and `b` such that `a` takes the value of `b` and `b` takes the value of `a + b`. This effectively calculates the next number in the sequence.
+
+4. **Return Value**: After the loop completes, `b` holds the `n`-th Fibonacci number, which is then returned by the function.
+
+In the specific case where `n` is 15, the function calculates the 15th number in the Fibonacci sequence. The result is 377, which means that the 15th number in the Fibonacci sequence is 377. This sequence starts as follows: 0, 1, 1, 2, 3, 5, 8, 13, 21, 34, 55, 89, 144, 233, 377.
