@@ -42,7 +42,19 @@ runs:
         # deliberately, expecting to regenerate tests/results/ with it.
         OLLAMA_VERSION: '0.32.5'
       run: |
-        curl -fsSL https://ollama.com/install.sh | sudo -E sh
+        # Pass the version explicitly through `env`: newer runner images ship a
+        # sudo that ignores `-E` ("preserving the entire environment is not
+        # supported"), which silently dropped the pin and installed the latest
+        # Ollama instead.
+        curl -fsSL https://ollama.com/install.sh | sudo env OLLAMA_VERSION="$OLLAMA_VERSION" sh
+        # Fail fast if the pin did not take, rather than producing a wall of
+        # mismatched results much later in the run.
+        installed="$(ollama --version 2>&1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | tail -n1)"
+        if [ "$installed" != "$OLLAMA_VERSION" ]; then
+          echo "::error::Installed Ollama $installed, expected pinned $OLLAMA_VERSION"
+          exit 1
+        fi
+        echo "✅ Ollama $installed installed (pinned)"
 
     - name: Start Ollama server
       shell: bash
