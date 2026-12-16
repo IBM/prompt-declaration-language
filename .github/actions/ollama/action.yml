@@ -40,7 +40,7 @@ runs:
         # Pinned: a new Ollama release can change the inference kernels, which
         # changes model output and invalidates every expected result. Bump this
         # deliberately, expecting to regenerate tests/results/ with it.
-        OLLAMA_VERSION: '0.32.5'
+        OLLAMA_VERSION: '0.40.22'
       run: |
         # Pass the version explicitly through `env`: newer runner images ship a
         # sudo that ignores `-E` ("preserving the entire environment is not
