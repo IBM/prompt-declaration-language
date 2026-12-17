@@ -64,7 +64,7 @@ export default function MasonryTile({
     () => ({
       actions: (
         <>
-          {sml !== "s" && start_nanos && end_nanos && timezone && (
+          {sml !== "s" && !!start_nanos && !!end_nanos && !!timezone && (
             <Duration
               sml={sml}
               start_nanos={start_nanos}

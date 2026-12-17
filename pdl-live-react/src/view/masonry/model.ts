@@ -61,29 +61,37 @@ export default function computeModel(block: import("../../pdl_ast").PdlBlock) {
       if (children.length === 0 && hasTimingInformation(block)) {
         const { resultForDisplay, meta, lang } = isLLMBlock(block)
           ? extractStructuredModelResponse(block)
-          : {
-              resultForDisplay: match(block.pdl__result)
-                .with(
-                  { kind: "function", function: P._, return: P._ },
-                  // @ts-expect-error: unable to check that it is a function block
-                  (closure) => stringify(block_code_cleanup(closure)),
-                )
-                .with({}, (result) => stringify(result))
-                .with(
-                  P.union(P.string, P.number, P.boolean),
-                  (result) => result,
-                )
-                .otherwise((result) => String(result)),
-              meta: undefined,
-              lang:
-                typeof block.pdl__result === "object"
-                  ? "yaml"
-                  : hasParser(block)
-                    ? block.parser === "jsonl"
-                      ? "json"
-                      : block.parser
-                    : undefined,
-            }
+          : !("pdl__result" in block)
+            ? {
+                // A block that failed (e.g. a `code:` block that raised)
+                // is traced without any result.
+                resultForDisplay: "*No result: this block did not finish*",
+                meta: undefined,
+                lang: undefined,
+              }
+            : {
+                resultForDisplay: match(block.pdl__result)
+                  .with(
+                    { kind: "function", function: P._, return: P._ },
+                    // @ts-expect-error: unable to check that it is a function block
+                    (closure) => stringify(block_code_cleanup(closure)),
+                  )
+                  .with({}, (result) => stringify(result))
+                  .with(
+                    P.union(P.string, P.number, P.boolean),
+                    (result) => result,
+                  )
+                  .otherwise((result) => String(result)),
+                meta: undefined,
+                lang:
+                  typeof block.pdl__result === "object"
+                    ? "yaml"
+                    : hasParser(block)
+                      ? block.parser === "jsonl"
+                        ? "json"
+                        : block.parser
+                      : undefined,
+              }
 
         const stability = hasStabilityMetrics(block)
           ? block.pdl__stability
